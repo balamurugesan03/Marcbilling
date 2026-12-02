@@ -23,7 +23,7 @@ const SHORTCUTS = [
   ['F1', 'Sales / new bill (any page)'], ['F3', 'Direct print last bill'], ['F4', 'Purchase entry (any page)'],
   ['F5', 'New product (any page)'], ['F6', 'Reports (any page)'], ['F7', 'Sales summary, product-wise (any page)'], ['F8', 'Purchase summary (any page)'],
   ['F9', 'Cash payment (any page)'], ['F10', 'Cash receipt (any page)'], ['F11', 'GST billing (any page)'], ['F12', 'GST report (any page)'], ['Alt+S', 'Product search'], ['Alt+P / Enter', 'Payment'],
-  ['F2', 'Sales return from an old bill (popup)'], ['R', 'Customer does not want it: return 1 (minus line)'], ['Ctrl+R', 'Item from an earlier bill: return'], ['Alt+C', 'Customer search'], ['Alt+N', 'New customer'], ['Alt+H', 'Hold bill'], ['Alt+R', 'Recall bill'], ['Del', 'Remove selected item'],
+  ['F2', 'Sales return from an old bill (popup)'], ['M', 'Customer does not want it: return 1 (minus line)'], ['Ctrl+R', 'Item from an earlier bill: return'], ['Alt+C', 'Customer search'], ['Alt+N', 'New customer'], ['H', 'Hold bill'], ['R', 'Recall bill'], ['Del', 'Remove selected item'],
   ['Q', 'Change quantity'], ['D', 'Item discount'], ['B', 'Bill discount'], ['E', 'Change rate'], ['↑ / ↓', 'Select item'], ['+ / −', 'Qty of selected (empty scan box)'],
   ['3*CODE', 'Scan with quantity'], ['Esc', 'Close popup'],
 ];
@@ -574,7 +574,7 @@ export default function POS() {
   useScanner((c) => { if (!modal && !notFound && !success) scan(c); }, { enabled: !modal && !notFound && !success });
 
   const newBill = async () => {
-    if (items.length && !(await confirm({ title: 'Start a new bill?', message: 'The current bill will be cleared. Hold it (Alt+H) if you need it later.', confirmText: 'Clear bill', danger: true }))) return focusScan();
+    if (items.length && !(await confirm({ title: 'Start a new bill?', message: 'The current bill will be cleared. Hold it (H) if you need it later.', confirmText: 'Clear bill', danger: true }))) return focusScan();
     pos.clear();
     setCode('');
     focusScan();
@@ -691,7 +691,7 @@ export default function POS() {
   // (R on a minus line undoes one piece)
   const returnItem = (index = selected) => {
     const line = items[index];
-    if (!line) { toast.error('Select the item the customer does not want, then press R'); return; }
+    if (!line) { toast.error('Select the item the customer does not want, then press M'); return; }
     if (line.qty > 0 && !can('sale.return')) { toast.error('You are not allowed to take returns'); return; }
     const r = pos.returnOne(index);
     if (r.error) { beep('err'); toast.error(r.error); return; }
@@ -704,7 +704,7 @@ export default function POS() {
     if (!sel) { toast.error('Scan the returned item first, then press Ctrl+R'); return; }
     if (sel.qty > 0 && !can('sale.return')) { toast.error('You are not allowed to take returns'); return; }
     const line = pos.toggleReturn(selected);
-    if (!line) { toast.error('Use R on this item (it has a return line)'); return; }
+    if (!line) { toast.error('Use M on this item (it has a return line)'); return; }
     if (line.qty < 0) { beep('ok'); toast.success(`${line.productName}: brought back — RETURN (−${-line.qty})`); } else toast('Return removed — sold item again');
   };
 
@@ -714,14 +714,12 @@ export default function POS() {
   const editBillDisc = () => (can('sale.discount') ? (items.length ? setModal('billDisc') : toast.error('Add items first')) : toast.error('You are not allowed to give discounts'));
   const editRate = needLine(() => (sel.returnRef ? toast.error('Price comes from the old bill') : can('sale.price_change') ? setModal('rate') : toast.error('You are not allowed to change the selling price')));
   // single-key shortcuts (no Ctrl needed); in the scan box they only fire while it is empty
-  const letterKeys = { q: editQty, d: editDisc, b: editBillDisc, e: editRate, r: () => returnItem() };
+  const letterKeys = { q: editQty, d: editDisc, b: editBillDisc, e: editRate, m: () => returnItem(), h: hold, r: () => setModal('recall') };
   useHotkeys({
     // F1 / F2 / F4–F12 are app-wide (see Layout)
     F3: () => printLast(),
     'alt+s': () => { setSearchInit(code); setModal('search'); },
     'alt+c': () => setModal('customer'),
-    'alt+h': hold,
-    'alt+r': () => setModal('recall'),
     'alt+n': () => { setNewCustInit(''); setModal('newCustomer'); },
     'alt+p': openPay,
     ...letterKeys,
@@ -782,7 +780,7 @@ export default function POS() {
                 <div className="flex h-full flex-col items-center justify-center gap-2 py-16 text-center text-ink-400">
                   <ScanBarcode className="h-12 w-12 opacity-40" />
                   <div className="text-sm font-medium">Scan a product barcode to start billing</div>
-                  <div className="text-xs">or press <Kbd>Alt+S</Kbd> to search · <Kbd>Alt+R</Kbd> to recall a held bill</div>
+                  <div className="text-xs">or press <Kbd>Alt+S</Kbd> to search · <Kbd>R</Kbd> to recall a held bill</div>
                 </div>
               ) : (
                 <table className="tbl">
@@ -828,7 +826,7 @@ export default function POS() {
               <span>Qty: <b className="text-ink-800 dark:text-ink-100">{totals.totalQty}</b></span>
               {sel && <span>Selected: <b className="text-ink-800 dark:text-ink-100">{sel.productName} {variantLabel(sel)}</b> · stock {sel.stock ?? '-'}</span>}
               <div className="flex-1" />
-              <span><Kbd>Q</Kbd> Qty</span><span><Kbd>D</Kbd> Disc</span>{can('sale.return') && <span><Kbd>R</Kbd> Return</span>}{can('sale.price_change') && <span><Kbd>E</Kbd> Rate</span>}<span><Kbd>Del</Kbd> Remove</span>
+              <span><Kbd>Q</Kbd> Qty</span><span><Kbd>D</Kbd> Disc</span>{can('sale.return') && <span><Kbd>M</Kbd> Return</span>}{can('sale.price_change') && <span><Kbd>E</Kbd> Rate</span>}<span><Kbd>Del</Kbd> Remove</span>
             </div>
           </div>
         </div>
@@ -896,8 +894,8 @@ export default function POS() {
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button type="button" className="btn-secondary" onClick={editBillDisc}><BadgePercent className="h-4 w-4" /> Bill disc <Kbd>B</Kbd></button>
-              <button type="button" className="btn-secondary" onClick={hold}><PauseCircle className="h-4 w-4" /> Hold <Kbd>Alt+H</Kbd></button>
-              <button type="button" className="btn-secondary" onClick={() => setModal('recall')}><History className="h-4 w-4" /> Recall <Kbd>Alt+R</Kbd></button>
+              <button type="button" className="btn-secondary" onClick={hold}><PauseCircle className="h-4 w-4" /> Hold <Kbd>H</Kbd></button>
+              <button type="button" className="btn-secondary" onClick={() => setModal('recall')}><History className="h-4 w-4" /> Recall <Kbd>R</Kbd></button>
               <button type="button" className="btn-secondary" onClick={() => printLast()}><Printer className="h-4 w-4" /> Print <Kbd>F3</Kbd></button>
               <button type="button" className="btn-secondary col-span-2" onClick={newBill}><FilePlus2 className="h-4 w-4" /> New bill <Kbd>F1</Kbd></button>
             </div>
