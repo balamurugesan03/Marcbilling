@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const {
   Sale, SaleItem, SaleReturn, Stock, Purchase, PurchaseItem, PurchaseReturn, Customer, Expense, Payment,
-  StockTransferItem, StockAdjustment, Branch, ProductVariant,
+  StockTransferItem, StockAdjustment, Branch, ProductVariant, SalaryPayment, EmployeeAdvance, Voucher,
 } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { round2, startOfDay, endOfDay, escapeRegex } = require('../utils/common');
@@ -30,6 +30,26 @@ function ctxFrom(req) {
 }
 
 /** Runs a pipeline with server-side pagination + totals in one round trip. */
+/** Expenses outside the Expense page in a period: salary paid, and journal vouchers debiting expense heads. */
+async function otherExpenses(ctx) {
+  const [sal, jv] = await Promise.all([
+    SalaryPayment.aggregate([
+      { $match: { companyId: ctx.companyId, ...ctx.branch, status: 'active', paidOn: { $gte: ctx.from, $lte: ctx.to } } },
+      { $group: { _id: null, entries: { $sum: 1 }, amount: { $sum: { $subtract: ['$gross', { $ifNull: ['$otherDeductions', 0] }] } },
+        cash: { $sum: { $cond: [{ $eq: ['$paymentMode', 'cash'] }, '$net', 0] } }, bank: { $sum: { $cond: [{ $ne: ['$paymentMode', 'cash'] }, '$net', 0] } } } },
+    ]),
+    Voucher.aggregate([
+      { $match: { companyId: ctx.companyId, ...ctx.branch, status: 'active', date: { $gte: ctx.from, $lte: ctx.to } } },
+      { $unwind: '$lines' }, { $match: { 'lines.key': /^exp:/ } },
+      { $group: { _id: '$lines.name', entries: { $sum: 1 }, amount: { $sum: { $subtract: [{ $ifNull: ['$lines.debit', 0] }, { $ifNull: ['$lines.credit', 0] }] } } } },
+    ]),
+  ]);
+  const rows = [];
+  if (sal[0]?.amount) rows.push({ category: 'Salary (employees)', entries: sal[0].entries, cash: round2(sal[0].cash), bank: round2(sal[0].bank), amount: round2(sal[0].amount) });
+  jv.filter((j) => round2(j.amount)).forEach((j) => rows.push({ category: `${j._id} (journal)`, entries: j.entries, cash: 0, bank: 0, amount: round2(j.amount) }));
+  return rows;
+}
+
 async function facet(Model, pipeline, ctx, totalFields = []) {
   const totalsGroup = { _id: null, count: { $sum: 1 } };
   totalFields.forEach((f) => { totalsGroup[f] = { $sum: `$${f}` }; });
@@ -548,7 +568,11 @@ const REPORTS = {
       { $match: { companyId: ctx.companyId, ...ctx.branch, status: 'active', date: { $gte: ctx.from, $lte: ctx.to } } },
       { $group: { _id: '$categoryId', category: { $first: '$categoryName' }, entries: { $sum: 1 }, cash: { $sum: { $cond: [{ $eq: ['$paymentMode', 'cash'] }, '$amount', 0] } }, bank: { $sum: { $cond: [{ $ne: ['$paymentMode', 'cash'] }, '$amount', 0] } }, amount: { $sum: '$amount' } } },
       { $project: { _id: 0, category: 1, entries: 1, cash: { $round: ['$cash', 2] }, bank: { $round: ['$bank', 2] }, amount: { $round: ['$amount', 2] } } }, { $sort: { amount: -1 } },
-    ], ctx, ['entries', 'cash', 'bank', 'amount']),
+    ], { ...ctx, page: 1, limit: 100000 }, ['entries', 'cash', 'bank', 'amount']).then(async (res) => {
+      // salary and journal entries to expense heads are expenses too (same as the books)
+      const extra = await otherExpenses(ctx);
+      return paginateRows([...res.rows, ...extra].sort((a, b) => b.amount - a.amount), ctx, ['entries', 'cash', 'bank', 'amount']);
+    }),
   },
   profit_loss: {
     group: 'Financial', financial: true, title: 'Profit & Loss',
@@ -558,8 +582,13 @@ const REPORTS = {
       const rm = { companyId: ctx.companyId, ...ctx.branch, createdAt: { $gte: ctx.from, $lte: ctx.to } };
       const [s] = await Sale.aggregate([{ $match: sm }, { $group: { _id: null, taxable: { $sum: '$totals.taxable' }, tax: { $sum: '$totals.totalTax' }, total: { $sum: '$totals.grandTotal' }, cost: { $sum: '$costTotal' }, discount: { $sum: '$totals.discount' }, roundOff: { $sum: '$totals.roundOff' } } }]);
       const [r] = await SaleReturn.aggregate([{ $match: rm }, { $group: { _id: null, taxable: { $sum: '$taxable' }, cost: { $sum: '$costTotal' } } }]);
-      const [e] = await Expense.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, status: 'active', date: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: null, amount: { $sum: '$amount' } } }]);
-      const expByCat = await Expense.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, status: 'active', date: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: '$categoryName', amount: { $sum: '$amount' } } }, { $sort: { amount: -1 } }]);
+      const expByCat = (await Expense.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, status: 'active', date: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: '$categoryName', amount: { $sum: '$amount' } } }]))
+        .concat((await otherExpenses(ctx)).map((x) => ({ _id: x.category, amount: x.amount })));
+      // loyalty points used to pay bills: a cost to the shop (posted as an expense in the books)
+      const [loy] = await Sale.aggregate([{ $match: sm }, { $unwind: '$payments' }, { $match: { 'payments.mode': 'loyalty' } }, { $group: { _id: null, amount: { $sum: '$payments.amount' } } }]);
+      if (loy?.amount) expByCat.push({ _id: 'Loyalty points redeemed', amount: loy.amount });
+      expByCat.sort((a, b) => b.amount - a.amount);
+      const e = { amount: expByCat.reduce((a, x) => a + x.amount, 0) };
       const sales = round2(s?.taxable || 0);
       const returns = round2(r?.taxable || 0);
       const netSales = round2(sales - returns);
@@ -581,6 +610,7 @@ const REPORTS = {
         { head: 'Net Profit / (Loss)', amount: net, bold: true },
         { head: 'Memo: Discounts given', amount: round2(s?.discount || 0), memo: true },
         { head: 'Memo: Output GST collected', amount: round2(s?.tax || 0), memo: true },
+        { head: 'Note: cost of goods here = purchase cost of the pieces sold. Books of Accounts → Profit & Loss uses opening / closing stock value, so stock adjustments and damages also count there.', amount: null, memo: true },
       ];
       return { rows, totals: {}, total: rows.length, page: 1, pages: 1 };
     },
@@ -592,14 +622,18 @@ const REPORTS = {
       const mode = ctx.q.mode || 'cash';
       const pm = { companyId: ctx.companyId, ...ctx.branch, mode, date: { $gte: ctx.from, $lte: ctx.to } };
       const em = { companyId: ctx.companyId, ...ctx.branch, status: 'active', paymentMode: mode, date: { $gte: ctx.from, $lte: ctx.to } };
-      const [pays, exps] = await Promise.all([
+      const [pays, exps, sals, advs] = await Promise.all([
         Payment.find(pm).sort({ date: 1 }).limit(20000).lean(),
         mode === 'card' || mode === 'upi' || mode === 'bank' || mode === 'cash' ? Expense.find(em).sort({ date: 1 }).limit(20000).lean() : [],
+        SalaryPayment.find({ companyId: ctx.companyId, ...ctx.branch, status: 'active', paymentMode: mode, paidOn: { $gte: ctx.from, $lte: ctx.to } }).lean(),
+        EmployeeAdvance.find({ companyId: ctx.companyId, ...ctx.branch, status: 'active', paymentMode: mode, date: { $gte: ctx.from, $lte: ctx.to } }).lean(),
       ]);
       const LABEL = { sale: 'Sales', sale_refund: 'Sales refund', sale_cancel: 'Bill cancelled', customer_receipt: 'Received from', supplier_payment: 'Paid to supplier', supplier_refund: 'Supplier refund' };
       const entries = [
         ...pays.map((p) => ({ date: p.date, refNo: p.refNo || p.paymentNo, particulars: `${LABEL[p.type] || p.type}${p.partyName ? ` - ${p.partyName}` : ''}`, user: p.userName, receipt: p.direction === 'in' ? p.amount : 0, payment: p.direction === 'out' ? p.amount : 0 })),
         ...exps.map((x) => ({ date: x.date, refNo: x.expenseNo, particulars: `Expense - ${x.categoryName}${x.paidTo ? ` (${x.paidTo})` : ''}`, user: x.userName, receipt: 0, payment: x.amount })),
+        ...sals.map((x) => ({ date: x.paidOn, refNo: x.slipNo, particulars: `Salary ${x.month} - ${x.employeeName}`, user: x.createdByName, receipt: 0, payment: x.net })),
+        ...advs.map((x) => ({ date: x.date, refNo: x.advanceNo, particulars: `Advance - ${x.employeeName}`, user: x.createdByName, receipt: 0, payment: x.amount })),
       ].sort((a, b) => new Date(a.date) - new Date(b.date));
       let bal = 0;
       entries.forEach((e) => { bal = round2(bal + e.receipt - e.payment); e.balance = bal; });
