@@ -77,7 +77,7 @@ const dimTotals = ['qty', 'returnedQty', 'netQty', 'bills', 'discount', 'taxable
 /** Sales grouped by a date key, net of returns. */
 async function salesByPeriod(ctx, keyFn) {
   // amount a bill took in one payment mode (refunds are minus)
-  const paid = (modes) => ({ $sum: { $reduce: { input: { $filter: { input: '$payments', cond: { $in: ['$this.mode', modes] } } }, initialValue: 0, in: { $add: ['$value', '$this.amount'] } } } });
+  const paid = (modes) => ({ $sum: { $reduce: { input: { $filter: { input: '$payments', cond: { $in: ['$$this.mode', modes] } } }, initialValue: 0, in: { $add: ['$$value', '$$this.amount'] } } } });
   const sales = await Sale.aggregate([
     { $match: saleMatch(ctx) },
     { $sort: { createdAt: 1 } },

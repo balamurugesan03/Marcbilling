@@ -400,6 +400,7 @@ function accLabelsHtml(labels, { storeName = '', fields: f, slots = [0], w = 75,
   const infoL = M + G.qr + gap;
   const infoW = W - infoL - M;
   const fullW = W - 2 * M;
+  const padL = lift && narrow ? 0.7 : 0; // Accessories Final: code / MRP / Net Rs rows start a little in from the left edge
   // font size that keeps a single line inside its width (bold Arial is ~0.62 em per char, digits/caps up to ~0.72)
   const fit = (text, max, width, em = 0.7) => Math.max(1.5, Math.min(max, width / (Math.max(1, String(text).length) * em)));
   const money = (n) => (Number(n) || 0).toFixed(2);
@@ -415,7 +416,7 @@ function accLabelsHtml(labels, { storeName = '', fields: f, slots = [0], w = 75,
     // product code beside the QR when it is readable there (≥ 1.8 mm), else on its own full-width row under the QR
     const besideFs = fit(code, big ? 3 : narrow ? 2.2 : 2.6, infoW, 0.72);
     const codeBeside = !narrow || besideFs >= 1.8;
-    const codeFs = codeBeside ? besideFs : fit(code, 2.3, fullW, 0.72);
+    const codeFs = codeBeside ? besideFs : fit(code, 2.3, fullW - padL, 0.72);
     const nameRoom = G.qr - (f.showSku && codeBeside ? codeFs * 1.15 + 0.6 : 0);
     let nameFs = big ? 2.3 : narrow ? 1.75 : 2; // product name a little smaller than the code
     const lines = (fs) => Math.ceil(name.length / Math.max(1, Math.floor(infoW / (fs * 0.66))));
@@ -431,8 +432,8 @@ function accLabelsHtml(labels, { storeName = '', fields: f, slots = [0], w = 75,
         ${f.showProductName && name ? `<div class="name" data-fit style="font-size:${px(nameFs)}mm;height:${px(nameRoom)}mm">${esc(name)}</div>` : ''}
       </div>
       ${codeBeside ? '' : codeDiv.replace('class="code"', 'class="code coderow"')}
-      ${f.showMrp ? `<div class="mrp" data-fit style="font-size:${px(fit(mrp, big ? 2.8 : narrow ? 2.3 : 2.6, fullW, 0.62))}mm">${esc(mrp)}</div>` : ''}
-      ${f.showSellingPrice ? `<div class="net" data-fit style="font-size:${px(fit(net, narrow ? 2.7 : 3, fullW, 0.66))}mm">${esc(net)}</div>` : ''}
+      ${f.showMrp ? `<div class="mrp" data-fit style="font-size:${px(fit(mrp, big ? 2.8 : narrow ? 2.3 : 2.6, fullW - padL, 0.62))}mm">${esc(mrp)}</div>` : ''}
+      ${f.showSellingPrice ? `<div class="net" data-fit style="font-size:${px(fit(net, narrow ? 2.7 : 3, fullW - padL, 0.66))}mm">${esc(net)}</div>` : ''}
     </div>`;
   };
   const rows = [];
@@ -451,14 +452,14 @@ function accLabelsHtml(labels, { storeName = '', fields: f, slots = [0], w = 75,
     @media screen { .lbl, .blank { outline: .15mm dashed #9aa; } .blank { position: absolute; top: ${px(top)}mm; left: ${px(c.offX + pitch)}mm; width: ${px(W)}mm; height: ${px(H - 0.1)}mm; } }
     @media print { .blank { display: none; } }` : ''}
     .lbl > div { position: absolute; overflow: hidden; }
-    .brand { left: ${M}mm; width: ${fullW}mm; top: ${G.brandTop}mm; height: ${G.brandH}mm; line-height: ${G.brandH}mm; text-align: center; font-weight: ${lift && narrow ? 700 : 600}; letter-spacing: .1mm; white-space: nowrap; }
+    .brand { left: ${M}mm; width: ${fullW}mm; top: ${G.brandTop}mm; height: ${G.brandH}mm; line-height: ${G.brandH}mm; text-align: center; font-weight: ${lift && narrow ? 800 : 600}; letter-spacing: .1mm; white-space: nowrap; }
     .qr { left: ${M}mm; top: ${G.qrTop}mm; width: ${G.qr}mm; height: ${G.qr}mm; }
     .qr svg { display: block; }
     .info { left: ${infoL}mm; width: ${infoW}mm; top: ${G.qrTop}mm; height: ${G.qr}mm; display: flex; flex-direction: column; justify-content: center; }
     .code { flex: none; font-weight: 900; line-height: 1.15; letter-spacing: .05mm; white-space: nowrap; overflow: hidden; }
-    .code.coderow { left: ${M}mm; width: ${fullW}mm; top: ${G.codeRowTop || 0}mm; height: ${px((G.mrpTop - (G.codeRowTop || 0)))}mm; line-height: 1.1; }
+    .code.coderow { left: ${px(M + padL)}mm; width: ${px(fullW - padL)}mm; top: ${G.codeRowTop || 0}mm; height: ${px((G.mrpTop - (G.codeRowTop || 0)))}mm; line-height: 1.1; }
     .name { flex: none; margin-top: .5mm; font-weight: 700; line-height: 1.12; overflow: hidden; word-break: break-word; }
-    .mrp, .net { left: ${M}mm; width: ${fullW}mm; white-space: nowrap; line-height: 1.05; }
+    .mrp, .net { left: ${px(M + padL)}mm; width: ${px(fullW - padL)}mm; white-space: nowrap; line-height: 1.05; }
     .mrp { top: ${G.mrpTop}mm; height: ${px(G.netTop - G.mrpTop)}mm; font-weight: 700; }
     .net { top: ${px(G.netTop)}mm; height: ${px(H - 0.1 - M - G.netTop)}mm; font-weight: 900; }
   </style></head><body>${rows.map((r) => `<div class="row">${r.map(label).join('')}${c ? '<div class="blank"></div>' : ''}</div>`).join('')}
