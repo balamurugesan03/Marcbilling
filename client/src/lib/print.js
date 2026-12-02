@@ -267,6 +267,8 @@ export function a4InvoiceHtml(inv, { duplicate = false } = {}) {
 export const LABEL_SIZES = {
   'MARC-1up': { w: 38, h: 25, label: 'MARC design - 38 x 25 mm (1 across)', design: 'marc', cols: 1 },
   'MARC-2up': { w: 38.5, h: 25, label: 'MARC design - 2 across (80 x 25 mm roll)', design: 'marc', cols: 2 },
+  // 85 mm roll, 2 across: same design, labels 42 mm apart from 2.5 mm, whole content 0.5 mm higher
+  'MARC-85': { w: 38.5, h: 25, label: 'MARC design - 2 across (85 x 25 mm roll)', design: 'marc', cols: 2, pageW: 85, pitch: 42, left: 2.5, up: 0.5 },
   // accessories, 75 x 24 mm roll; slots = left edge of each sticker printed (mm)
   // Accessories Final: fixed 75 x 24 page = 3 stickers of 25 x 24; prints LEFT (0-25) + RIGHT (50-75) only, centre (25-50) never drawn
   'ACC-FINAL': { w: 25, h: 24, label: 'Accessories Final - left + right only, centre blank (75 x 24)', design: 'acc', slots: [0, 50] },
@@ -304,9 +306,9 @@ function marcBarcode(value, { maxW = 32.5, h = 6.9 } = {}) {
   return { html: svg.outerHTML, w };
 }
 
-function marcLabelsHtml(labels, { storeName = '', fields: f, cols = 2 }) {
+function marcLabelsHtml(labels, { storeName = '', fields: f, cols = 2, pageW: pw, pitch = MARC_PITCH, left = 0, up = 0 }) {
   const lw = cols === 1 ? 38 : 38.5; // label width
-  const pageW = cols === 1 ? 38 : MARC_PAGE_W;
+  const pageW = pw || (cols === 1 ? 38 : MARC_PAGE_W);
   // store name: a little smaller on the 2-across roll; top keeps its baseline where the PRN has it
   const storeFs = cols === 1 ? 5.6 : 4.8;
   const storeTop = (6.63 - 0.895 * storeFs).toFixed(2);
@@ -315,7 +317,7 @@ function marcLabelsHtml(labels, { storeName = '', fields: f, cols = 2 }) {
   const label = (l, i) => {
     const bc = marcBarcode(l.barcode);
     const size = f.showSizeColor && l.size ? String(l.size) : '';
-    return `<div class="lbl" style="left:${i * MARC_PITCH}mm">
+    return `<div class="lbl" style="left:${left + i * pitch}mm">
       ${f.showStoreName && storeName ? `<div class="t store">${esc(storeName)}</div>` : ''}
       <div class="bc" style="left:${1.25 + (32.75 - bc.w) / 2}mm;width:${bc.w}mm">${bc.html}<div class="code">${esc(l.barcode)}</div></div>
       ${f.showSku && l.sku ? `<div class="sku" style="font-size:${Math.min(2.6, 13.5 / (String(l.sku).length * 0.62)).toFixed(2)}mm">${esc(l.sku)}</div>` : ''}
@@ -333,7 +335,7 @@ function marcLabelsHtml(labels, { storeName = '', fields: f, cols = 2 }) {
     html, body { font-family: Arial, Helvetica, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .row { position: relative; width: ${pageW}mm; height: 25mm; overflow: hidden; break-after: page; page-break-after: always; }
     .row:last-child { break-after: auto; page-break-after: auto; }
-    .lbl { position: absolute; top: 0; width: ${lw}mm; height: 25mm; overflow: hidden; }
+    .lbl { position: absolute; top: ${-up}mm; width: ${lw}mm; height: 25mm; overflow: hidden; }
     .t { position: absolute; line-height: 1; white-space: nowrap; overflow: hidden; font-weight: 700; }
     .t span { display: inline-block; transform: scaleX(.85); transform-origin: left; }
     .store { left: 0; width: ${lw}mm; top: ${storeTop}mm; text-align: center; font: 900 ${storeFs}mm/1 'Arial Black', Arial, sans-serif; letter-spacing: .3mm; text-transform: uppercase; text-overflow: clip; }
@@ -484,7 +486,7 @@ export function labelsHtml(labels, { size = '50x25', columns = 1, storeName = ''
   const s = LABEL_SIZES[size] || LABEL_SIZES['50x25'];
   if (s.design) {
     const f = { showStoreName: true, showProductName: true, showSku: true, showSizeColor: true, showMrp: true, showSellingPrice: true, ...fields };
-    return s.design === 'acc' ? accLabelsHtml(labels, { storeName, fields: f, slots: s.slots || [0], w: s.w, calib: size === 'ACC-LR' ? (accCalib || ACC_LR_CALIB) : size === 'ACC-FINAL' ? ACC_LR_CALIB : null, lift: size === 'ACC-FINAL' }) : marcLabelsHtml(labels, { storeName, fields: f, cols: s.cols || 2 });
+    return s.design === 'acc' ? accLabelsHtml(labels, { storeName, fields: f, slots: s.slots || [0], w: s.w, calib: size === 'ACC-LR' ? (accCalib || ACC_LR_CALIB) : size === 'ACC-FINAL' ? ACC_LR_CALIB : null, lift: size === 'ACC-FINAL' }) : marcLabelsHtml(labels, { storeName, fields: f, cols: s.cols || 2, pageW: s.pageW, pitch: s.pitch, left: s.left, up: s.up });
   }
   const small = s.h < 24;
   const f = { showStoreName: true, showProductName: true, showSku: true, showSizeColor: true, showMrp: true, showSellingPrice: true, ...fields };
