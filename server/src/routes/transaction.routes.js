@@ -11,6 +11,7 @@ sales.get('/hold', permit('sale.create'), s.listHeld);
 sales.post('/hold', permit('sale.create'), requireBranch, validate(v.sale.hold), s.hold);
 sales.get('/hold/:id', permit('sale.create'), s.getHeld);
 sales.delete('/hold/:id', permit('sale.create'), s.deleteHeld);
+sales.get('/by-product/:code', permit('sale.return', 'sale.exchange'), s.byProduct);
 sales.get('/invoice/:invoiceNumber', permit('sale.view', 'sale.return', 'sale.exchange', 'sale.reprint'), s.byInvoice);
 sales.get('/', permit('sale.view'), s.list);
 sales.post('/', permit('sale.create'), requireBranch, validate(v.sale.create), s.create);

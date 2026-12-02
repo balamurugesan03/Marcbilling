@@ -92,6 +92,19 @@ export const usePOS = create(persist((set, get) => ({
     }
     set({ items: syncReturns(items), selected: i >= 0 ? i : items.length - 1 });
   },
+  /** Product returned without its bill (found by code in the return popup, even when out of stock): a minus line at its selling price. */
+  addPlainReturn(v, n = 1) {
+    const items = [...get().items];
+    const i = items.findIndex((l) => l.plainReturn && l.variantId === v._id);
+    if (i >= 0) items[i] = { ...items[i], qty: items[i].qty - n };
+    else {
+      items.push({
+        key: `plainret-${v._id}-${Date.now()}`, variantId: v._id, productName: v.productName, sku: v.sku, barcode: v.barcode, size: v.size, color: v.color,
+        qty: -n, rate: v.sellingPrice, originalRate: v.sellingPrice, mrp: v.mrp, gstRate: v.gstRate, discount: 0, discountPercent: 0, plainReturn: true,
+      });
+    }
+    set({ items, selected: i >= 0 ? i : items.length - 1 });
+  },
   /** Item brought back from an earlier purchase: the scanned line itself flips to a minus quantity. */
   toggleReturn(index) {
     const line = get().items[index];

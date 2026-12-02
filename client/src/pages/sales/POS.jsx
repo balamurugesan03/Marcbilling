@@ -17,7 +17,7 @@ import { printReceipt } from '../../lib/print';
 import { beep } from '../../lib/beep';
 import { Modal, Kbd, Spinner, Empty } from '../../components/ui';
 import { VariantSearchModal } from '../../components/common';
-import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue } from './ReturnParts';
+import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue, ProductBillFinder } from './ReturnParts';
 
 const SHORTCUTS = [
   ['F1', 'Sales / new bill (any page)'], ['F3', 'Direct print last bill'], ['F4', 'Purchase entry (any page)'],
@@ -395,7 +395,7 @@ function PaymentModal({ open, onClose, total, customer, settings, onComplete, bu
  * Customer brings back items of an earlier bill: scan the barcode on that bill (or type the invoice number),
  * tick what comes back, and those pieces join the current bill as minus lines at the price paid on that bill.
  */
-function OldBillReturnModal({ open, onClose, cartItems, settings, canOverride, onAdd }) {
+function OldBillReturnModal({ open, onClose, cartItems, settings, canOverride, onAdd, onPlain }) {
   const [inv, setInv] = useState(null);
   const [sel, setSel] = useState({});
   useEffect(() => { if (open) { setInv(null); setSel({}); } }, [open]);
@@ -421,6 +421,7 @@ function OldBillReturnModal({ open, onClose, cartItems, settings, canOverride, o
         <button type="button" className="btn-primary" disabled={Boolean(blocked) || !value} onClick={add}><Undo2 className="h-4 w-4" /> Add −{inr(value)} to this bill</button></>}>
       <div className="space-y-4">
         <InvoiceFinder key={String(open)} onLoad={(d) => { setInv(d); setSel({}); }} />
+        <ProductBillFinder key={`p${open}`} onLoad={(d, s) => { setInv(d); setSel(s || {}); }} onPlain={onPlain} />
         {inv && (
           <>
             <BillSummary inv={inv} />
@@ -589,6 +590,13 @@ export default function POS() {
   const openOldReturn = () => {
     if (!can('sale.return')) { toast.error('You are not allowed to take returns'); return; }
     setModal('oldReturn');
+  };
+  // product returned without a bill (e.g. out of stock now): minus line at its selling price, stock comes back on save
+  const addPlainReturn = (v) => {
+    pos.addPlainReturn(v, 1);
+    beep('ok');
+    toast.success(`${v.productName}: RETURN without bill (−1). Now scan what the customer buys`);
+    closeModal();
   };
   const addOldReturns = async (inv, picked) => {
     picked.forEach(({ it, n }) => pos.addOldBillReturn(it, n, { saleId: inv.sale._id, invoiceNumber: inv.sale.invoiceNumber, maxQty: it.qty - (it.returnedQty || 0) }));
@@ -930,7 +938,7 @@ export default function POS() {
       <DiscountModal open={modal === 'billDisc'} title="Bill Discount" line={{ discount: billDiscount }} base={soldNet}
         maxPct={Math.min(maxPct, settings?.discount?.maxBillDiscountPercent ?? 100)} onClose={closeModal}
         onSubmit={(d) => { pos.setBillDiscount(d.discountPercent ? round2((soldNet * d.discountPercent) / 100) : d.discount); closeModal(); }} />
-      <OldBillReturnModal open={modal === 'oldReturn'} onClose={closeModal} cartItems={items} settings={settings} canOverride={can('sale.cancel')} onAdd={addOldReturns} />
+      <OldBillReturnModal open={modal === 'oldReturn'} onClose={closeModal} cartItems={items} settings={settings} canOverride={can('sale.cancel')} onAdd={addOldReturns} onPlain={addPlainReturn} />
       <RefundModal open={modal === 'refund'} amount={-totals.grandTotal} customer={customer} settings={settings} busy={paying} onClose={closeModal} onComplete={(mode) => complete([], mode)} />
       <NotFoundModal code={notFound} onClose={() => { setNotFound(null); focusScan(); }}
         onCreate={() => { const c = notFound; setNotFound(null); navigate(`/products/new?barcode=${encodeURIComponent(c)}&return=/pos`); }}

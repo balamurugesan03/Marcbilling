@@ -192,6 +192,12 @@ const stockOf = async (token, branch, variantId) => (await call(token, 'GET', `/
     assert.strictEqual(await stockOf(A, ngl, ctx.vM._id), 19);
   });
 
+  await step('Return popup: product code lists the bills it was sold on', async () => {
+    const r = ok(await call(C, 'GET', `/sales/by-product/${encodeURIComponent(ctx.vM.sku)}`), 'by product');
+    assert.strictEqual(r.variant._id, ctx.vM._id);
+    assert.ok(r.bills.some((b) => b.invoiceNumber === ctx.sale.sale.invoiceNumber), 'sold bill listed');
+  });
+
   await step('Return without bill (product code) → stock increases', async () => {
     const before = await stockOf(A, ngl, ctx.vM._id);
     const r = ok(await call(C, 'POST', '/returns', { items: [{ variantId: ctx.vM._id, qty: 1 }], refundMode: 'cash', reason: 'no bill' }), 'no-bill return');

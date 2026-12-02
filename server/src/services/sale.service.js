@@ -508,7 +508,37 @@ async function counterStats(req) {
   return { bills: agg?.bills || 0, amount: agg?.amount || 0, cashSession: session, lastInvoice: last };
 }
 
+/**
+ * Return popup: product code / barcode / SKU -> that product (even out of stock or inactive) and the
+ * recent completed bills it was sold on that still have pieces to return (newest first).
+ */
+async function billsByProduct(req, code) {
+  const { Barcode } = require('../models');
+  const c = String(code || '').trim();
+  if (!c) throw ApiError.badRequest('Enter a product code');
+  const base = { companyId: req.companyId, deletedAt: null };
+  let variant = await ProductVariant.findOne({ ...base, barcode: c }).lean();
+  if (!variant) {
+    const reg = await Barcode.findOne({ companyId: req.companyId, code: c }).lean();
+    if (reg) variant = await ProductVariant.findOne({ ...base, _id: reg.variantId }).lean();
+  }
+  if (!variant) variant = await ProductVariant.findOne({ ...base, sku: c.toUpperCase() }).lean();
+  if (!variant) throw ApiError.notFound('Product Not Found');
+  delete variant.searchText;
+  const filter = { companyId: req.companyId, variantId: variant._id, status: 'completed', qty: { $gt: 0 }, $expr: { $lt: ['$returnedQty', '$qty'] } };
+  if (req.allowedBranchIds) filter.branchId = { $in: req.allowedBranchIds };
+  const rows = await SaleItem.find(filter).sort({ createdAt: -1 }).limit(20)
+    .select('saleId invoiceNumber branchId qty returnedQty rate amount createdAt').lean();
+  const sales = await Sale.find({ _id: { $in: rows.map((r) => r.saleId) } }).select('customer withGst').lean();
+  const sm = new Map(sales.map((s) => [String(s._id), s]));
+  const bills = rows.map((r) => ({
+    saleId: r.saleId, saleItemId: r._id, invoiceNumber: r.invoiceNumber, date: r.createdAt, qty: r.qty, returnedQty: r.returnedQty,
+    unitAmount: round2(r.amount / r.qty), customerName: sm.get(String(r.saleId))?.customer?.name || '', customerMobile: sm.get(String(r.saleId))?.customer?.mobile || '',
+  }));
+  return { variant, bills };
+}
+
 module.exports = {
   priceCart, settlePayments, createSaleInternal, create, invoice, markPrinted, list, findByInvoice, edit, cancel,
-  holdBill, listHeld, getHeld, deleteHeld, counterStats, MONEY_MODES,
+  holdBill, listHeld, getHeld, deleteHeld, counterStats, billsByProduct, MONEY_MODES,
 };

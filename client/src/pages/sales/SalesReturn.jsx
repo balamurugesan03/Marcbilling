@@ -8,7 +8,7 @@ import { PageHeader, DataTable } from '../../components/common';
 import { Tabs, Modal, StatusBadge } from '../../components/ui';
 import { inr, fdatetime, PAYMENT_LABELS } from '../../lib/format';
 import { printHtml, simpleDocHtml } from '../../lib/print';
-import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue, NoBillReturn } from './ReturnParts';
+import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue, NoBillReturn, ProductBillFinder } from './ReturnParts';
 
 export default function SalesReturn() {
   const [tab, setTab] = useState('new');
@@ -65,6 +65,7 @@ export default function SalesReturn() {
           {mode === 'nobill' ? <NoBillReturn key={fresh} onDone={setDone} /> : (
           <>
           <InvoiceFinder key={fresh} onLoad={(d) => { setInv(d); setSel({}); setRefundMode('cash'); }} />
+          <ProductBillFinder key={`p${fresh}`} onLoad={(d, s) => { setInv(d); setSel(s || {}); setRefundMode('cash'); }} onPlain={() => setMode('nobill')} />
           {inv && (
             <div className="card card-pad space-y-4">
               <BillSummary inv={inv} />

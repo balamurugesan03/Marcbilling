@@ -163,3 +163,66 @@ export function NoBillReturn({ onDone }) {
     </div>
   );
 }
+
+/**
+ * No invoice number? Type / scan the product code: lists the bills that product was sold on
+ * (works even when it is out of stock). Picking a bill loads it with that item ticked (qty 1).
+ * onPlain(variant): optional, return it without a bill at its selling price.
+ */
+export function ProductBillFinder({ onLoad, onPlain }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const find = async (e) => {
+    e?.preventDefault();
+    const c = code.trim();
+    if (!c) return;
+    setBusy(true);
+    try { setRes(await get(`/sales/by-product/${encodeURIComponent(c)}`)); } catch (err) { setRes(null); toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+  const pick = async (b) => {
+    setBusy(true);
+    try {
+      const inv = await get(`/sales/invoice/${encodeURIComponent(b.invoiceNumber)}`);
+      if (inv.sale.status !== 'completed') toast.error('This bill is cancelled');
+      onLoad(inv, { [b.saleItemId]: 1 });
+      setRes(null); setCode('');
+    } catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+  const v = res?.variant;
+  return (
+    <div className="card space-y-3 p-4">
+      <form onSubmit={find} className="flex flex-wrap items-end gap-2">
+        <label className="min-w-[260px] flex-1"><span className="label">No bill number? Product code / barcode / SKU</span>
+          <input className="input py-2.5 font-mono text-base" placeholder="Scan or type product code" value={code} onChange={(e) => setCode(e.target.value)} />
+        </label>
+        <button className="btn-secondary py-2.5" disabled={busy}>{busy ? <Spinner className="h-4 w-4" /> : <ScanBarcode className="h-4 w-4" />} Find product</button>
+      </form>
+      {v && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ink-50 p-3 text-sm dark:bg-ink-800">
+            <div><b>{v.productName}</b> {[v.size, v.color].filter(Boolean).join(' / ')} <span className="font-mono text-xs text-ink-500">{v.sku}</span> · Selling {inr(v.sellingPrice)} · MRP {inr(v.mrp)}</div>
+            {onPlain && <button type="button" className="btn-secondary btn-sm" onClick={() => { onPlain(v); setRes(null); setCode(''); }}>Return without bill at {inr(v.sellingPrice)}</button>}
+          </div>
+          {res.bills.length ? (
+            <div className="table-wrap rounded-lg border border-ink-100 dark:border-ink-800">
+              <table className="tbl">
+                <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th className="num">Sold</th><th className="num">Returned</th><th className="num">Paid / pc</th><th /></tr></thead>
+                <tbody>
+                  {res.bills.map((b) => (
+                    <tr key={b.saleItemId}>
+                      <td className="font-mono text-xs font-semibold">{b.invoiceNumber}</td><td>{fdatetime(b.date)}</td>
+                      <td>{b.customerName || 'Walk-in'} {b.customerMobile && <span className="text-ink-500">({b.customerMobile})</span>}</td>
+                      <td className="num">{b.qty}</td><td className="num">{b.returnedQty}</td><td className="num">{inr(b.unitAmount)}</td>
+                      <td><button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => pick(b)}>Use this bill</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <div className="text-sm text-ink-500">No bill with this product left to return.{onPlain ? ' Use "Return without bill" above.' : ''}</div>}
+        </div>
+      )}
+    </div>
+  );
+}

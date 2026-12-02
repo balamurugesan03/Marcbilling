@@ -24,6 +24,7 @@ module.exports = {
     list: asyncHandler(async (req, res) => ok(res, await sale.list(req))),
     get: asyncHandler(async (req, res) => ok(res, await sale.invoice(req, req.params.id))),
     byInvoice: asyncHandler(async (req, res) => ok(res, await sale.findByInvoice(req, req.params.invoiceNumber))),
+    byProduct: asyncHandler(async (req, res) => ok(res, await sale.billsByProduct(req, req.params.code))),
     edit: asyncHandler(async (req, res) => ok(res, await sale.edit(req, req.params.id, req.body))),
     cancel: asyncHandler(async (req, res) => {
       const data = await sale.cancel(req, req.params.id, req.body.reason);
