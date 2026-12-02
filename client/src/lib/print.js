@@ -79,6 +79,13 @@ const ddmmyyyy = (d) => {
   return Number.isNaN(x.getTime()) ? '' : `${String(x.getDate()).padStart(2, '0')}/${String(x.getMonth() + 1).padStart(2, '0')}/${x.getFullYear()}`;
 };
 
+// shop name on one line, centred: long names get a smaller font so they never run into the logo
+const storeFs = (name, w, font) => {
+  const room = w === 58 ? 9 : 14; // characters that fit beside the logo at the full heading size
+  const n = String(name || '').length;
+  return n > room ? `font-size:${Math.max(font + 1, Math.floor(((font + 7) * room) / n))}px;white-space:normal` : '';
+};
+
 export function receiptHtml(inv, { width = '80', duplicate = false } = {}) {
   const { sale, items, branch, company, settings, savings } = inv;
   const w = width === '58' ? 58 : 80;
@@ -103,15 +110,17 @@ export function receiptHtml(inv, { width = '80', duplicate = false } = {}) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(sale.invoiceNumber)}</title><style>
     @page { size: ${w}mm auto; margin: 0; }
     * { box-sizing: border-box; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    body { width: ${w}mm; margin: 0; padding: 3mm ${w === 58 ? 2 : 3}mm; font: 700 ${font}px/1.3 Arial, Helvetica, sans-serif; }
+    body { width: ${w}mm; margin: 0; padding: 1mm ${w === 58 ? 2 : 3}mm 3mm; font: 700 ${font}px/1.3 Arial, Helvetica, sans-serif; }
     b, strong, th, td, div, span { font-weight: 700; }
     .c { text-align: center; } .r { text-align: right; } .b { font-weight: 900; }
     table { width: 100%; border-collapse: collapse; } td, th { padding: 1px 2px; vertical-align: top; }
-    .head { display: flex; align-items: center; gap: 2mm; }
-    .head img { width: ${w === 58 ? 15 : 19}mm; height: ${w === 58 ? 15 : 19}mm; object-fit: contain; flex-shrink: 0; filter: grayscale(1) contrast(1.4); }
-    .head .info { flex: 1; text-align: center; line-height: 1.25; }
-    .store { font-size: ${font + 7}px; font-weight: 900; letter-spacing: 1px; }
-    .tag { font-size: ${font - 1}px; font-style: italic; }
+    /* logo sits on the left on its own; the text block is centred on the full bill width */
+    .head { position: relative; min-height: ${w === 58 ? 11 : 13}mm; padding: 0 ${w === 58 ? 11.5 : 13.5}mm; text-align: center; line-height: 1.2; }
+    .head img { position: absolute; left: 0; top: 0; width: ${w === 58 ? 11 : 13}mm; height: ${w === 58 ? 11 : 13}mm; object-fit: contain; filter: grayscale(1) contrast(1.4); }
+    .store { font-size: ${font + 7}px; font-weight: 900; letter-spacing: 0.5px; line-height: 1.1; white-space: nowrap; }
+    .tag { font-size: ${font - 1.5}px; font-style: italic; }
+    .addr { font-size: ${font - 2}px; font-weight: 700; }
+    .gstno { margin-top: 1px; white-space: nowrap; font-size: ${font - 1}px; font-weight: 900; letter-spacing: 0.3px; }
     .title { margin: 3px 0 2px; font-size: ${font + 3}px; font-weight: 900; letter-spacing: 1px; text-align: center; }
     .dup { border: 1.5px solid #000; padding: 0 4px; display: inline-block; font-size: ${font - 1}px; }
     .box { border: 1.5px solid #000; }
@@ -136,13 +145,11 @@ export function receiptHtml(inv, { width = '80', duplicate = false } = {}) {
   </style></head><body>
     <div class="head">
       <img src="${esc(billLogo(branch))}" alt="" onerror="this.style.display='none'">
-      <div class="info">
-        <div class="store">${esc(branchTitle(branch, company))}</div>
-        <div class="tag">${esc(STORE_TAGLINE)}</div>
-        <div>${esc(branchAddress(branch).toUpperCase())}</div>
-        <div>Phone: ${esc(branchPhone(branch))}</div>
-        ${gstin ? `<div>GSTIN: ${esc(gstin)}</div>` : ''}
-      </div>
+      <div class="store" style="${storeFs(branchTitle(branch, company), w, font)}">${esc(branchTitle(branch, company))}</div>
+      <div class="tag">${esc(STORE_TAGLINE)}</div>
+      <div class="addr">${esc(branchAddress(branch).toUpperCase())}</div>
+      <div class="addr">Phone: ${esc(branchPhone(branch))}</div>
+      ${gstin ? `<div class="gstno">GSTIN: ${esc(gstin)}</div>` : ''}
     </div>
     ${duplicate ? '<div class="c"><span class="dup">DUPLICATE COPY</span></div>' : ''}
     <table>
