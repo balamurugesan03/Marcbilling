@@ -23,6 +23,11 @@ async function syncPermissions() {
 
 async function start() {
   await connectDB();
+  // branch-owned masters: drop the old company-wide unique indexes, build the per-branch ones
+  for (const name of ['Customer', 'Supplier', 'Category', 'Brand', 'ExpenseCategory']) {
+    // eslint-disable-next-line no-await-in-loop
+    await mongoose.model(name).syncIndexes().catch((e) => console.error(`[db] index sync ${name}:`, e.message));
+  }
   await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
   await syncPermissions();
   const server = http.createServer(app);

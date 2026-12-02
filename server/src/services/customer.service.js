@@ -3,6 +3,7 @@ const ApiError = require('../utils/ApiError');
 const { paginate, escapeRegex, pick } = require('../utils/common');
 const settingsService = require('./settings.service');
 const audit = require('./audit.service');
+const { ownScope } = require('./branchCatalog.service');
 
 const FIELDS = ['name', 'mobile', 'email', 'address', 'city', 'state', 'stateCode', 'dob', 'anniversary', 'gstNumber', 'notes', 'active'];
 
@@ -15,18 +16,18 @@ function normalise(data) {
 
 async function create(req, data) {
   const d = normalise(data);
-  if (await Customer.exists({ companyId: req.companyId, mobile: d.mobile })) throw ApiError.conflict(`Customer with mobile ${d.mobile} already exists`);
+  if (await Customer.exists({ companyId: req.companyId, ...ownScope(req), mobile: d.mobile })) throw ApiError.conflict(`Customer with mobile ${d.mobile} already exists`);
   const code = await settingsService.nextNumber(req.companyId, 'customer');
-  const doc = await Customer.create({ ...d, code, companyId: req.companyId, branchId: req.branchId || undefined });
+  const doc = await Customer.create({ ...d, code, companyId: req.companyId, branchId: req.branchId || null });
   await audit.log(req, { action: 'customer.create', entity: 'Customer', entityId: doc._id, refNo: doc.code, newValue: doc });
   return doc;
 }
 
 async function update(req, id, data) {
-  const before = await Customer.findOne({ _id: id, companyId: req.companyId }).lean();
+  const before = await Customer.findOne({ _id: id, companyId: req.companyId, ...ownScope(req) }).lean();
   if (!before) throw ApiError.notFound('Customer not found');
   const d = normalise(data);
-  if (d.mobile && d.mobile !== before.mobile && (await Customer.exists({ companyId: req.companyId, mobile: d.mobile }))) {
+  if (d.mobile && d.mobile !== before.mobile && (await Customer.exists({ companyId: req.companyId, ...ownScope(req), mobile: d.mobile }))) {
     throw ApiError.conflict(`Customer with mobile ${d.mobile} already exists`);
   }
   const doc = await Customer.findByIdAndUpdate(id, { $set: d }, { new: true, runValidators: true }).lean();
@@ -36,7 +37,7 @@ async function update(req, id, data) {
 
 async function list(req) {
   const q = req.query;
-  const filter = { companyId: req.companyId };
+  const filter = { companyId: req.companyId, ...ownScope(req) };
   if (q.search) {
     const s = String(q.search).trim();
     const digits = s.replace(/\D/g, '');
@@ -55,7 +56,7 @@ async function search(req) {
   const s = String(req.query.q || '').trim();
   if (!s) return [];
   const digits = s.replace(/\D/g, '');
-  const filter = { companyId: req.companyId, active: true };
+  const filter = { companyId: req.companyId, active: true, ...ownScope(req) };
   filter.$or = digits.length >= 3 && digits.length === s.replace(/\s/g, '').length
     ? [{ mobile: { $regex: `^${digits}` } }, { mobile: digits.slice(-10) }]
     : [{ name: new RegExp(escapeRegex(s), 'i') }, { code: s.toUpperCase() }];
@@ -63,7 +64,7 @@ async function search(req) {
 }
 
 async function profile(req, id) {
-  const customer = await Customer.findOne({ _id: id, companyId: req.companyId }).lean();
+  const customer = await Customer.findOne({ _id: id, companyId: req.companyId, ...ownScope(req) }).lean();
   if (!customer) throw ApiError.notFound('Customer not found');
   const scope = { companyId: req.companyId, customerId: customer._id };
   const [sales, returns, exchanges, loyalty, receipts, stats] = await Promise.all([

@@ -3,6 +3,7 @@ const { Category, Brand, Supplier, ExpenseCategory, Product, Expense, Purchase }
 const ApiError = require('../utils/ApiError');
 const { paginate, escapeRegex } = require('../utils/common');
 const audit = require('./audit.service');
+const { ownScope } = require('./branchCatalog.service');
 
 const MASTERS = {
   category: { Model: Category, label: 'Category', inUse: (id) => Product.exists({ $or: [{ categoryId: id }, { subCategoryId: id }] }) },
@@ -20,7 +21,7 @@ function cfg(kind) {
 async function list(req, kind) {
   const { Model } = cfg(kind);
   const q = req.query;
-  const filter = { companyId: req.companyId };
+  const filter = { companyId: req.companyId, ...ownScope(req) };
   if (q.search) {
     const rx = new RegExp(escapeRegex(q.search), 'i');
     filter.$or = [{ name: rx }, { code: rx }, { mobile: rx }];
@@ -39,7 +40,7 @@ async function list(req, kind) {
 
 async function get(req, kind, id) {
   const { Model, label } = cfg(kind);
-  const doc = await Model.findOne({ _id: id, companyId: req.companyId }).lean();
+  const doc = await Model.findOne({ _id: id, companyId: req.companyId, ...ownScope(req) }).lean();
   if (!doc) throw ApiError.notFound(`${label} not found`);
   return doc;
 }
@@ -47,19 +48,22 @@ async function get(req, kind, id) {
 async function create(req, kind, data) {
   const { Model } = cfg(kind);
   if (kind === 'category' && data.parentId) {
-    const parent = await Category.findOne({ _id: data.parentId, companyId: req.companyId });
+    const parent = await Category.findOne({ _id: data.parentId, companyId: req.companyId, ...ownScope(req) });
     if (!parent) throw ApiError.badRequest('Parent category not found');
     if (parent.parentId) throw ApiError.badRequest('Sub-categories can only be one level deep');
   }
   if (kind === 'supplier') data.balance = data.openingBalance || 0;
-  const doc = await Model.create({ ...data, companyId: req.companyId });
+  if (await Model.exists({ companyId: req.companyId, ...ownScope(req), name: data.name, ...(kind === 'category' ? { parentId: data.parentId || null } : {}) })) {
+    throw ApiError.conflict(`${cfg(kind).label} "${data.name}" already exists`);
+  }
+  const doc = await Model.create({ ...data, companyId: req.companyId, branchId: req.branchId || null });
   await audit.log(req, { action: `${kind}.create`, entity: Model.modelName, entityId: doc._id, refNo: doc.name, newValue: doc });
   return doc;
 }
 
 async function update(req, kind, id, data) {
   const { Model, label } = cfg(kind);
-  const before = await Model.findOne({ _id: id, companyId: req.companyId }).lean();
+  const before = await Model.findOne({ _id: id, companyId: req.companyId, ...ownScope(req) }).lean();
   if (!before) throw ApiError.notFound(`${label} not found`);
   if (kind === 'supplier') delete data.balance;
   if (kind === 'category' && data.parentId && String(data.parentId) === String(id)) throw ApiError.badRequest('A category cannot be its own parent');
@@ -79,7 +83,7 @@ async function update(req, kind, id, data) {
 
 async function remove(req, kind, id) {
   const { Model, label, inUse } = cfg(kind);
-  const doc = await Model.findOne({ _id: id, companyId: req.companyId });
+  const doc = await Model.findOne({ _id: id, companyId: req.companyId, ...ownScope(req) });
   if (!doc) throw ApiError.notFound(`${label} not found`);
   if (await inUse(id)) throw ApiError.badRequest(`${label} is in use and cannot be deleted. Mark it inactive instead.`);
   if (kind === 'category' && (await Category.exists({ parentId: id }))) throw ApiError.badRequest('Delete its sub-categories first');

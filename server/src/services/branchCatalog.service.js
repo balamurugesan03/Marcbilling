@@ -41,4 +41,10 @@ async function isVisible(companyId, branchId, productId) {
   return branch?.type === 'main' && !(await Stock.exists({ companyId, productId }));
 }
 
-module.exports = { visibleProductIds, isVisible };
+/**
+ * Filter for branch-owned masters (customers, suppliers, categories, brands, expense categories):
+ * this branch's own + older shared ones (no branch). All Branches: everything.
+ */
+const ownScope = (req) => (req.branchId ? { branchId: { $in: [req.branchId, null] } } : {});
+
+module.exports = { visibleProductIds, isVisible, ownScope };

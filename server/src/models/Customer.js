@@ -25,7 +25,7 @@ const customerSchema = new Schema({
   active: { type: Boolean, default: true },
 }, { timestamps: true });
 
-customerSchema.index({ companyId: 1, mobile: 1 }, { unique: true });
+customerSchema.index({ companyId: 1, branchId: 1, mobile: 1 }, { unique: true }); // same mobile may be a customer of two branches
 customerSchema.index({ companyId: 1, code: 1 }, { unique: true });
 customerSchema.index({ companyId: 1, name: 1 });
 
