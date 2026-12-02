@@ -269,6 +269,10 @@ export default function Reports() {
                 ['Others', data.summary.other, 'bank / credit / store credit', 'text-ink-700 dark:text-ink-200'],
                 ['With GST', data.summary.withGst.total, `${data.summary.withGst.bills} bills`, 'text-emerald-700 dark:text-emerald-300'],
                 ['Without GST', data.summary.withoutGst.total, `${data.summary.withoutGst.bills} bills`, 'text-amber-700 dark:text-amber-300'],
+                ['Sales value (no GST)', data.summary.netTaxable ?? data.summary.taxable, 'after returns', 'text-ink-900 dark:text-white'],
+                ['Purchase cost', data.summary.netCost ?? data.summary.cost, 'of the items sold', 'text-ink-700 dark:text-ink-200'],
+                ['Profit', data.summary.netProfit ?? data.summary.profit, `${data.summary.margin ?? 0}% margin`, (data.summary.netProfit ?? 0) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-300'],
+                ['Purchases (bought)', data.summary.purchases, 'purchase bills in this period', 'text-ink-700 dark:text-ink-200'],
               ].map(([label, v, sub, tone]) => (
                 <div key={label} className="rounded-lg border border-ink-100 px-3 py-2 dark:border-ink-800">
                   <div className="text-[11px] font-medium uppercase tracking-wide text-ink-500">{label}</div>

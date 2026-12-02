@@ -87,6 +87,7 @@ async function salesByPeriod(ctx, keyFn) {
         discount: { $sum: '$totals.discount' }, taxable: { $sum: '$totals.taxable' }, tax: { $sum: '$totals.totalTax' }, total: { $sum: '$totals.grandTotal' },
         firstBill: { $first: '$invoiceNumber' }, lastBill: { $last: '$invoiceNumber' },
         cash: paid(['cash']), upi: paid(['upi']), card: paid(['card']), other: paid(['bank', 'credit', 'store_credit', 'loyalty', 'exchange']),
+        change: { $sum: { $ifNull: ['$changeReturned', 0] } },
       },
     },
   ]);
@@ -110,7 +111,7 @@ async function salesByPeriod(ctx, keyFn) {
     const returns = (r.returns || 0) + counterAmt;
     return {
       period: k, billNos: s.firstBill ? (s.firstBill === s.lastBill ? s.firstBill : `${s.firstBill} – ${s.lastBill}`) : '',
-      cash: round2(s.cash || 0), upi: round2(s.upi || 0), card: round2(s.card || 0), other: round2(s.other || 0),
+      cash: round2((s.cash || 0) - (s.change || 0)), upi: round2(s.upi || 0), card: round2(s.card || 0), other: round2(s.other || 0),
       bills: s.bills || 0, qty: s.qty || 0, gross: round2(s.gross || 0), discount: round2(s.discount || 0), taxable: round2(s.taxable || 0),
       // Sales = billed before any return; Returns = return-page + counter returns; Net = Sales − Returns
       tax: round2(s.tax || 0), total: round2((s.total || 0) + counterAmt), returnQty: (r.returnQty || 0) - (c.qty || 0), returns: round2(returns),
@@ -127,7 +128,7 @@ function paginateRows(rows, ctx, totalFields) {
   return { rows: rows.slice(start, start + ctx.limit), totals, total: rows.length, page: ctx.page, pages: Math.ceil(rows.length / ctx.limit) || 1 };
 }
 
-const periodCols = (label) => [C('period', label), num('bills', 'Bills'), num('qty', 'Items'), money('gross', 'Gross'), money('discount', 'Discount'), money('taxable', 'Taxable'), money('tax', 'GST'), money('total', 'Sales'), num('returnQty', 'Return Count'), money('returns', 'Return Amount'), money('net', 'Net Sales')];
+const periodCols = (label) => [C('period', label), num('bills', 'Bills'), num('qty', 'Items'), money('gross', 'Gross'), money('discount', 'Discount'), money('taxable', 'Taxable'), money('tax', 'GST'), money('total', 'Sales'), num('returnQty', 'Return Count'), money('returns', 'Return Amount'), money('net', 'Net Sales'), money('cash', 'Cash'), money('upi', 'GPay'), money('card', 'Card'), money('other', 'Others')];
 
 /* payment-mode filter (?mode=cash|upi|card|digital|credit…): bills that were paid, fully or partly, that way */
 const MODE_NAMES = { cash: 'CASH', upi: 'GPAY', card: 'CARD', bank: 'BANK', credit: 'CREDIT', store_credit: 'STORE CREDIT', loyalty: 'LOYALTY', exchange: 'EXCHANGE' };
@@ -458,7 +459,8 @@ const REPORTS = {
     // every bill on its own row, marked With GST / Without GST (?gst=with|without), how it was paid,
     // then a total for each kind (those summary rows are left out of the grand total)
     columns: [C('date', 'Date & Time', 'datetime'), C('invoiceNumber', 'Bill No'), C('gstType', 'Type'), C('customer', 'Customer'), num('qty', 'Items'), money('gross', 'Gross'), money('discount', 'Discount'),
-      money('taxable', 'Taxable'), money('tax', 'GST'), money('cash', 'Cash'), money('upi', 'GPay'), money('card', 'Card'), money('other', 'Others'), money('total', 'Total')],
+      money('taxable', 'Taxable'), money('tax', 'GST'), money('cash', 'Cash'), money('upi', 'GPay'), money('card', 'Card'), money('other', 'Others'), money('total', 'Total'),
+      money('cost', 'Purchase Cost'), money('profit', 'Profit')],
     run: async (ctx) => {
       const OTHER = ['bank', 'credit', 'store_credit', 'loyalty', 'exchange'];
       const extra = ctx.q.gst === 'without' ? { withGst: false } : ctx.q.gst === 'with' ? { withGst: { $ne: false } } : {};
@@ -466,8 +468,8 @@ const REPORTS = {
       if (ctx.q.mode) extra['payments.mode'] = { $in: ctx.q.mode === 'other' ? OTHER : [ctx.q.mode] };
       const m = saleMatch(ctx, extra);
       if (ctx.search) m.$or = [{ invoiceNumber: new RegExp(escapeRegex(ctx.search), 'i') }, { 'customer.name': new RegExp(escapeRegex(ctx.search), 'i') }, { 'customer.mobile': new RegExp(escapeRegex(ctx.search)) }];
-      const sales = await Sale.find(m).sort({ createdAt: 1 }).select('createdAt invoiceNumber withGst customer totals payments changeReturned').lean();
-      const KEYS = ['qty', 'gross', 'discount', 'taxable', 'tax', 'cash', 'upi', 'card', 'other', 'total'];
+      const sales = await Sale.find(m).sort({ createdAt: 1 }).select('createdAt invoiceNumber withGst customer totals payments changeReturned costTotal').lean();
+      const KEYS = ['qty', 'gross', 'discount', 'taxable', 'tax', 'cash', 'upi', 'card', 'other', 'total', 'cost', 'profit'];
       const by = (s, modes) => round2((s.payments || []).filter((p) => modes.includes(p.mode)).reduce((a, p) => a + p.amount, 0));
       const rows = sales.map((s) => {
         const noGst = s.withGst === false;
@@ -477,6 +479,8 @@ const REPORTS = {
           taxable: round2(s.totals.taxable), tax: round2(s.totals.totalTax), total: round2(s.totals.grandTotal),
           // cash kept = cash handed over minus the change given back
           cash: round2(by(s, ['cash']) - (Number(s.changeReturned) || 0)), upi: by(s, ['upi']), card: by(s, ['card']), other: by(s, OTHER),
+          // profit = sale value without GST − purchase cost of the pieces on the bill
+          cost: round2(s.costTotal || 0), profit: round2(s.totals.taxable - (s.costTotal || 0)),
         };
       });
       const sum = (list) => Object.fromEntries(KEYS.map((k) => [k, round2(list.reduce((a, r) => a + (Number(r[k]) || 0), 0))]));
@@ -489,7 +493,16 @@ const REPORTS = {
       r.totals = sum(bills);
       // cards above the table: how much came in each way, and With / Without GST split
       const kind = (tone) => { const l = bills.filter((x) => x.tone === tone); return { bills: l.length, total: sum(l).total }; };
-      r.summary = { bills: bills.length, ...r.totals, withGst: kind('gst'), withoutGst: kind('nogst') };
+      // returns taken on the Sales Return page in this period take their profit back
+      const [ret] = await SaleReturn.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, createdAt: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: null, taxable: { $sum: '$taxable' }, cost: { $sum: '$costTotal' } } }]);
+      const [pur] = await Purchase.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, status: 'received', invoiceDate: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: null, total: { $sum: '$totals.grandTotal' }, taxable: { $sum: '$totals.taxable' } } }]);
+      const returnProfit = round2((ret?.taxable || 0) - (ret?.cost || 0));
+      r.summary = {
+        bills: bills.length, ...r.totals, withGst: kind('gst'), withoutGst: kind('nogst'),
+        netCost: round2(r.totals.cost - (ret?.cost || 0)), netProfit: round2(r.totals.profit - returnProfit),
+        netTaxable: round2(r.totals.taxable - (ret?.taxable || 0)), purchases: round2(pur?.total || 0),
+      };
+      r.summary.margin = r.summary.netTaxable ? round2((r.summary.netProfit / r.summary.netTaxable) * 100) : 0;
       return r;
     },
   },
