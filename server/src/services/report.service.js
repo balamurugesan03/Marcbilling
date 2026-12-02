@@ -92,21 +92,32 @@ async function salesByPeriod(ctx, keyFn) {
   ]);
   const rets = await SaleReturn.aggregate([
     { $match: { companyId: ctx.companyId, ...ctx.branch, createdAt: { $gte: ctx.from, $lte: ctx.to } } },
-    { $group: { _id: keyFn('$createdAt'), returns: { $sum: '$amount' }, returnTaxable: { $sum: '$taxable' } } },
+    { $group: { _id: keyFn('$createdAt'), returns: { $sum: '$amount' }, returnTaxable: { $sum: '$taxable' }, returnQty: { $sum: '$totalQty' } } },
+  ]);
+  // returns taken at the counter inside a bill (minus lines): the bill total is already net of them
+  const counter = await SaleItem.aggregate([
+    { $match: saleMatch(ctx, { qty: { $lt: 0 } }) },
+    { $group: { _id: keyFn('$createdAt'), amount: { $sum: '$amount' }, qty: { $sum: '$qty' } } },
   ]);
   const rm = new Map(rets.map((r) => [r._id, r]));
-  const keys = [...new Set([...sales.map((s) => s._id), ...rets.map((r) => r._id)])].sort().reverse();
+  const cm = new Map(counter.map((c) => [c._id, c]));
+  const keys = [...new Set([...sales.map((s) => s._id), ...rets.map((r) => r._id), ...counter.map((c) => c._id)])].sort().reverse();
   const rows = keys.map((k) => {
     const s = sales.find((x) => x._id === k) || {};
     const r = rm.get(k) || {};
+    const c = cm.get(k) || {};
+    const counterAmt = -(c.amount || 0); // plus value of counter returns
+    const returns = (r.returns || 0) + counterAmt;
     return {
       period: k, billNos: s.firstBill ? (s.firstBill === s.lastBill ? s.firstBill : `${s.firstBill} – ${s.lastBill}`) : '',
       cash: round2(s.cash || 0), upi: round2(s.upi || 0), card: round2(s.card || 0), other: round2(s.other || 0),
       bills: s.bills || 0, qty: s.qty || 0, gross: round2(s.gross || 0), discount: round2(s.discount || 0), taxable: round2(s.taxable || 0),
-      tax: round2(s.tax || 0), total: round2(s.total || 0), returns: round2(r.returns || 0), net: round2((s.total || 0) - (r.returns || 0)),
+      // Sales = billed before any return; Returns = return-page + counter returns; Net = Sales − Returns
+      tax: round2(s.tax || 0), total: round2((s.total || 0) + counterAmt), returnQty: (r.returnQty || 0) - (c.qty || 0), returns: round2(returns),
+      net: round2((s.total || 0) + counterAmt - returns),
     };
   });
-  return paginateRows(rows, ctx, ['bills', 'qty', 'gross', 'discount', 'taxable', 'tax', 'total', 'returns', 'net', 'cash', 'upi', 'card', 'other']);
+  return paginateRows(rows, ctx, ['bills', 'qty', 'gross', 'discount', 'taxable', 'tax', 'total', 'returnQty', 'returns', 'net', 'cash', 'upi', 'card', 'other']);
 }
 
 function paginateRows(rows, ctx, totalFields) {
@@ -116,7 +127,7 @@ function paginateRows(rows, ctx, totalFields) {
   return { rows: rows.slice(start, start + ctx.limit), totals, total: rows.length, page: ctx.page, pages: Math.ceil(rows.length / ctx.limit) || 1 };
 }
 
-const periodCols = (label) => [C('period', label), num('bills', 'Bills'), num('qty', 'Items'), money('gross', 'Gross'), money('discount', 'Discount'), money('taxable', 'Taxable'), money('tax', 'GST'), money('total', 'Sales'), money('returns', 'Returns'), money('net', 'Net Sales')];
+const periodCols = (label) => [C('period', label), num('bills', 'Bills'), num('qty', 'Items'), money('gross', 'Gross'), money('discount', 'Discount'), money('taxable', 'Taxable'), money('tax', 'GST'), money('total', 'Sales'), num('returnQty', 'Return Count'), money('returns', 'Return Amount'), money('net', 'Net Sales')];
 
 /* payment-mode filter (?mode=cash|upi|card|digital|credit…): bills that were paid, fully or partly, that way */
 const MODE_NAMES = { cash: 'CASH', upi: 'GPAY', card: 'CARD', bank: 'BANK', credit: 'CREDIT', store_credit: 'STORE CREDIT', loyalty: 'LOYALTY', exchange: 'EXCHANGE' };
