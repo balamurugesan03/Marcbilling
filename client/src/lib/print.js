@@ -128,7 +128,7 @@ export function receiptHtml(inv, { width = '80', duplicate = false } = {}) {
     .hl td { font-size: ${w === 58 ? font + 1 : font + 2}px; font-weight: 900; padding: 2px 4px; white-space: nowrap; border-top: 2px solid #000; border-bottom: 2px solid #000; }
     .hl td:first-child { border-left: 2px solid #000; } .hl td:last-child { border-right: 2px solid #000; }
     .sp td { height: 3px; padding: 0; }
-    .policy { margin-top: 2px; text-align: center; font-size: ${font - 3}px; font-weight: 700; }
+    .policy { margin: 4px 0 2px; padding: 2px 0; text-align: center; font-size: ${font + 3}px; font-weight: 900; letter-spacing: 1px; background: #000; color: #fff !important; }
     .gst { margin-top: 3px; } .gst td { padding: 0 3px; font-size: ${font - 0.5}px; }
     .gst .h td { border-bottom: 1.5px solid #000; text-align: center; font-weight: 900; }
     .foot { margin-top: 3px; } .foot td { padding: 0 2px; }
@@ -392,8 +392,8 @@ function accLabelsHtml(labels, { storeName = '', fields: f, slots = [0], w = 75,
     ? { brandTop: M, brandH: 3.4, qrTop: 4.6, qr: 9.6, codeRowTop: 14.5, mrpTop: 17.2, netTop: 20 }
     : { brandTop: M, brandH: 3.8, qrTop: 5.0, qr: 10.8, mrpTop: 16.5, netTop: 19.5 };
   // Accessories Final: heading near the top edge, QR lifted right under it (only a small gap between them)
-  // (QR 0.5 mm higher and a little smaller than before: 2.6 -> 2.1 top, 9.6 -> 9.0 size)
-  if (lift && narrow) Object.assign(G0, { brandTop: 0.3, brandH: 3.0, qrTop: 2.1, qr: 9.0 });
+  // (QR 0.5 mm higher and a little smaller than before: 2.6 -> 2.1 top, 9.6 -> 9.0 size; heading 0.2 mm higher and a touch bolder)
+  if (lift && narrow) Object.assign(G0, { brandTop: 0.1, brandH: 3.0, qrTop: 2.1, qr: 9.0 });
   const G = sy === 1 ? G0 : Object.fromEntries(Object.entries(G0).map(([k, v]) => [k, k === 'brandTop' ? v : v * sy]));
   G.qr = Math.min(G.qr, W - 2 * M - 4); // QR always fully inside its own sticker
   const gap = narrow ? 0.8 : W < 50 ? 1.2 : 1.8; // QR -> text
@@ -451,7 +451,7 @@ function accLabelsHtml(labels, { storeName = '', fields: f, slots = [0], w = 75,
     @media screen { .lbl, .blank { outline: .15mm dashed #9aa; } .blank { position: absolute; top: ${px(top)}mm; left: ${px(c.offX + pitch)}mm; width: ${px(W)}mm; height: ${px(H - 0.1)}mm; } }
     @media print { .blank { display: none; } }` : ''}
     .lbl > div { position: absolute; overflow: hidden; }
-    .brand { left: ${M}mm; width: ${fullW}mm; top: ${G.brandTop}mm; height: ${G.brandH}mm; line-height: ${G.brandH}mm; text-align: center; font-weight: 600; letter-spacing: .1mm; white-space: nowrap; }
+    .brand { left: ${M}mm; width: ${fullW}mm; top: ${G.brandTop}mm; height: ${G.brandH}mm; line-height: ${G.brandH}mm; text-align: center; font-weight: ${lift && narrow ? 700 : 600}; letter-spacing: .1mm; white-space: nowrap; }
     .qr { left: ${M}mm; top: ${G.qrTop}mm; width: ${G.qr}mm; height: ${G.qr}mm; }
     .qr svg { display: block; }
     .info { left: ${infoL}mm; width: ${infoW}mm; top: ${G.qrTop}mm; height: ${G.qr}mm; display: flex; flex-direction: column; justify-content: center; }
