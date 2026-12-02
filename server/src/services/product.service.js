@@ -7,6 +7,7 @@ const { detectFormat } = require('../utils/barcode');
 const barcodeService = require('./barcode.service');
 const stockService = require('./stock.service');
 const audit = require('./audit.service');
+const catalog = require('./branchCatalog.service');
 
 const PRODUCT_FIELDS = ['name', 'categoryId', 'subCategoryId', 'brandId', 'gender', 'season', 'hsnCode', 'gstRate', 'unit',
   'purchasePrice', 'sellingPrice', 'mrp', 'discountPercent', 'supplierId', 'description', 'images', 'fabric', 'pattern', 'style', 'status'];
@@ -122,6 +123,7 @@ async function create(req, data) {
     const productCode = data.productCode.toUpperCase();
     const [product] = await Product.create([{
       ...pick(data, PRODUCT_FIELDS), productCode, companyId: req.companyId, createdBy: req.user._id,
+      branchId: req.branchId || data.openingStockBranchId || undefined,
       variantCount: data.variants.length,
     }], { session });
     const taken = new Set();
@@ -251,7 +253,7 @@ async function remove(req, id) {
 async function get(req, id) {
   const product = await Product.findOne({ _id: id, companyId: req.companyId, deletedAt: null })
     .populate('categoryId', 'name').populate('subCategoryId', 'name').populate('brandId', 'name').populate('supplierId', 'name').lean();
-  if (!product) throw ApiError.notFound('Product not found');
+  if (!product || !(await catalog.isVisible(req.companyId, req.branchId, product._id))) throw ApiError.notFound('Product not found in this branch');
   const variants = await ProductVariant.find({ productId: id, deletedAt: null }).sort({ _id: 1 }).lean();
   const stockMatch = { productId: product._id, ...(req.branchId ? { branchId: req.branchId } : {}) };
   const stock = await Stock.aggregate([{ $match: stockMatch }, { $group: { _id: '$variantId', current: { $sum: '$current' } } }]);
@@ -268,6 +270,8 @@ async function get(req, id) {
 async function list(req) {
   const q = req.query;
   const filter = { companyId: req.companyId, deletedAt: null };
+  const visible = await catalog.visibleProductIds(req.companyId, req.branchId);
+  if (visible) filter._id = { $in: visible }; // only this branch's products
   if (q.categoryId) filter.$or = [{ categoryId: q.categoryId }, { subCategoryId: q.categoryId }];
   if (q.brandId) filter.brandId = q.brandId;
   if (q.status) filter.status = q.status;
@@ -303,6 +307,8 @@ async function searchVariants(req) {
   if (q.includeInactive !== 'true') filter.status = 'active';
   if (q.productId) filter.productId = q.productId;
   if (q.categoryId) filter.categoryId = q.categoryId;
+  const visible = await catalog.visibleProductIds(req.companyId, q.branchId || req.branchId);
+  if (visible) filter.$and = [{ productId: { $in: visible } }]; // only this branch's products
   let variants = [];
   if (s) {
     variants = await ProductVariant.find({ ...filter, $or: [{ barcode: s }, { sku: s.toUpperCase() }] }).limit(limit).lean();
@@ -334,6 +340,8 @@ async function listVariants(req) {
   if (q.categoryId) filter.categoryId = q.categoryId;
   if (q.productId) filter.productId = q.productId;
   if (q.size) filter.size = q.size;
+  const visible = await catalog.visibleProductIds(req.companyId, req.branchId);
+  if (visible) filter.$and = [{ productId: { $in: visible } }]; // only this branch's products
   if (q.color) filter.color = new RegExp(`^${escapeRegex(q.color)}$`, 'i');
   const res = await paginate(ProductVariant, filter, q, { defaultSort: { productName: 1, color: 1, _id: 1 }, select: '-searchText' });
   if (req.branchId) {

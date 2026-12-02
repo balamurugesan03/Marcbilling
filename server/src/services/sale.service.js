@@ -523,10 +523,11 @@ async function billsByProduct(req, code) {
     if (reg) variant = await ProductVariant.findOne({ ...base, _id: reg.variantId }).lean();
   }
   if (!variant) variant = await ProductVariant.findOne({ ...base, sku: c.toUpperCase() }).lean();
-  if (!variant) throw ApiError.notFound('Product Not Found');
+  if (!variant || !(await require('./branchCatalog.service').isVisible(req.companyId, req.branchId, variant.productId))) throw ApiError.notFound('Product Not Found');
   delete variant.searchText;
   const filter = { companyId: req.companyId, variantId: variant._id, status: 'completed', qty: { $gt: 0 }, $expr: { $lt: ['$returnedQty', '$qty'] } };
-  if (req.allowedBranchIds) filter.branchId = { $in: req.allowedBranchIds };
+  if (req.branchId) filter.branchId = req.branchId; // bills of this branch only
+  else if (req.allowedBranchIds) filter.branchId = { $in: req.allowedBranchIds };
   const rows = await SaleItem.find(filter).sort({ createdAt: -1 }).limit(20)
     .select('saleId invoiceNumber branchId qty returnedQty rate amount createdAt').lean();
   const sales = await Sale.find({ _id: { $in: rows.map((r) => r.saleId) } }).select('customer withGst').lean();

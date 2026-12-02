@@ -46,13 +46,50 @@ async function listBranches(req) {
   return Branch.find(filter).sort({ type: 1, name: 1 }).lean(); // main first ('main' < 'sub')
 }
 
+/**
+ * Branch login: a Branch Manager user that can open only this branch (so it sees only this branch's
+ * products, bills and stock). Created on first save with a username + password; later saves change the password.
+ */
+async function saveBranchLogin(req, branch, username, password) {
+  const u = String(username || '').trim().toLowerCase();
+  if (!u) return;
+  if (!req.perms.has('user.create') && !req.perms.has('user.edit')) throw ApiError.forbidden('You are not allowed to create logins');
+  const existing = await User.findOne({ username: u }).select('+passwordHash');
+  if (existing) {
+    const own = String(existing.companyId) === String(req.companyId) && existing.branchIds?.length === 1 && String(existing.branchIds[0]) === String(branch._id);
+    if (!own) throw ApiError.badRequest(`Username "${u}" is already used. Choose another login name`);
+    if (password) {
+      if (password.length < 6) throw ApiError.badRequest('Login password must be at least 6 characters');
+      existing.passwordHash = await bcrypt.hash(password, 10);
+      existing.tokenVersion += 1;
+      await existing.save();
+      await RefreshToken.updateMany({ userId: existing._id, revokedAt: null }, { revokedAt: new Date() });
+      await audit.log(req, { action: 'user.password', entity: 'User', entityId: existing._id, refNo: u, newValue: { branch: branch.code } });
+    }
+  } else {
+    if (!password || password.length < 6) throw ApiError.badRequest('Give the branch login a password of at least 6 characters');
+    const role = await Role.findOne({ companyId: req.companyId, code: 'branch_manager' }).lean();
+    if (!role) throw ApiError.badRequest('Branch Manager role is missing');
+    const doc = await User.create({
+      companyId: req.companyId, name: `${branch.displayName || branch.name} Login`, username: u, passwordHash: await bcrypt.hash(password, 10),
+      roleId: role._id, branchIds: [branch._id], defaultBranchId: branch._id,
+    });
+    await audit.log(req, { action: 'user.create', entity: 'User', entityId: doc._id, refNo: u, newValue: { branch: branch.code, role: 'branch_manager' } });
+  }
+  await Branch.updateOne({ _id: branch._id }, { $set: { loginUsername: u } });
+}
+
 async function createBranch(req, data) {
+  const { loginUsername, loginPassword } = data;
+  delete data.loginUsername; delete data.loginPassword;
+  if (loginUsername && await User.exists({ username: loginUsername.toLowerCase() })) throw ApiError.badRequest(`Username "${loginUsername}" is already used. Choose another login name`);
   await ensureMainBranch(req.companyId);
   const main = await Branch.findOne({ companyId: req.companyId, type: 'main' }).lean();
   const isMain = !main || data.type === 'main'; // the first branch is always the main
   const doc = await Branch.create({ ...data, type: isMain ? 'main' : 'sub', parentId: isMain ? null : main._id, companyId: req.companyId });
   if (isMain && main) await makeMain(req.companyId, doc._id);
   await audit.log(req, { action: 'branch.create', entity: 'Branch', entityId: doc._id, refNo: doc.code, newValue: doc });
+  await saveBranchLogin(req, doc, loginUsername, loginPassword);
   return Branch.findById(doc._id).lean();
 }
 
@@ -60,11 +97,12 @@ async function updateBranch(req, id, data) {
   await ensureMainBranch(req.companyId);
   const before = await Branch.findOne({ _id: id, companyId: req.companyId }).lean();
   if (!before) throw ApiError.notFound('Branch not found');
-  const { type, ...rest } = data;
+  const { type, loginUsername, loginPassword, ...rest } = data;
   if (type === 'sub' && before.type === 'main') throw ApiError.badRequest('There must be one main branch. Open another branch and set it as Main branch instead');
   if ((type === 'main' || before.type === 'main') && rest.active === false) throw ApiError.badRequest('The main branch cannot be made inactive');
   await Branch.updateOne({ _id: id }, { $set: rest }, { runValidators: true });
   if (type === 'main' && before.type !== 'main') await makeMain(req.companyId, before._id);
+  if (loginUsername) await saveBranchLogin(req, before, loginUsername, loginPassword);
   const doc = await Branch.findById(id).lean();
   await audit.log(req, { action: 'branch.update', entity: 'Branch', entityId: id, refNo: doc.code, oldValue: before, newValue: doc });
   return doc;

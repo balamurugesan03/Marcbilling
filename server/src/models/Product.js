@@ -2,6 +2,7 @@ const { Schema, model } = require('mongoose');
 
 const productSchema = new Schema({
   companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true },
+  branchId: { type: Schema.Types.ObjectId, ref: 'Branch', index: true }, // branch that owns it (created there); empty = older product
   productCode: { type: String, required: true, uppercase: true, trim: true },
   name: { type: String, required: true, trim: true },
   categoryId: { type: Schema.Types.ObjectId, ref: 'Category', required: true },

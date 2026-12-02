@@ -13,6 +13,7 @@ const branchSchema = new Schema({
   logoUrl: { type: String, trim: true },
   code: { type: String, required: true, uppercase: true, trim: true },
   gstin: { type: String, uppercase: true, trim: true },
+  loginUsername: { type: String, lowercase: true, trim: true }, // the branch's own login (a Branch Manager user limited to this branch)
   phone: String,
   email: String,
   address: addressSchema,

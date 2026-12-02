@@ -56,6 +56,8 @@ async function lookup(req, code) {
   }
   if (!variant) variant = await ProductVariant.findOne({ companyId: req.companyId, sku: c.toUpperCase(), deletedAt: null }).lean();
   if (!variant) throw ApiError.notFound('Product Not Found');
+  // each branch works with its own products only
+  if (!(await require('./branchCatalog.service').isVisible(req.companyId, req.branchId, variant.productId))) throw ApiError.notFound('Product Not Found');
   if (variant.status !== 'active') throw ApiError.badRequest(`${variant.productName} (${variant.sku}) is inactive`);
   let stock = null;
   if (req.branchId) {

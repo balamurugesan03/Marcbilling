@@ -67,12 +67,16 @@ const CONFIG = {
       { name: 'logoUrl', label: 'Bill logo', type: 'image', upload: '/branches/logo', hint: 'Printed on the left of this branch\'s bills, same size as now. Empty = default store logo' },
       { name: 'gstin', label: 'GSTIN', upper: true },
       { name: 'stateCode', label: 'State code', hint: 'e.g. 33 (Tamil Nadu), 32 (Kerala)' }, { name: 'phone', label: 'Phone' }, { name: 'email', label: 'Email' },
-      { name: 'managerName', label: 'Manager' }, ...addr(), { name: 'active', label: 'Active', type: 'toggle' },
+      { name: 'managerName', label: 'Manager' }, ...addr(),
+      { name: 'loginUsername', label: 'Branch login username', hint: 'Own login for this branch: it sees only this branch (products, bills, stock)' },
+      { name: 'loginPassword', label: 'Branch login password', type: 'password', hint: 'At least 6 characters. Leave empty to keep the current password' },
+      { name: 'active', label: 'Active', type: 'toggle' },
     ],
     columns: [
       { key: 'name', label: 'Branch', render: (r) => <><b>{r.name}</b> <span className="badge-gray ml-1">{r.code}</span>{r.displayName && <div className="text-xs text-ink-500">{r.displayName}</div>}</> },
       { key: 'type', label: 'Type', render: (r) => (r.type === 'main' ? <span className="badge-green">Main</span> : <span className="badge-gray">Sub</span>) },
       { key: 'gstin', label: 'GSTIN', render: (r) => <span className="font-mono text-xs">{r.gstin}</span> }, { key: 'stateCode', label: 'State' },
+      { key: 'loginUsername', label: 'Login', render: (r) => (r.loginUsername ? <span className="font-mono text-xs">{r.loginUsername}</span> : <span className="text-xs text-ink-400">-</span>) },
       { key: 'phone', label: 'Phone' }, { key: 'city', label: 'City', render: (r) => r.address?.city }, { key: 'managerName', label: 'Manager' },
       { key: 'active', label: 'Status', render: (r) => <StatusBadge status={r.active ? 'active' : 'inactive'} /> },
     ],
@@ -148,7 +152,7 @@ function MasterForm({ cfg, doc, onClose, onSaved }) {
           if (fl.type === 'toggle') return <div key={fl.name} className="col-span-2 sm:col-span-4"><Toggle checked={v !== false} onChange={(c) => setF(setPath(f, fl.name, c))} label={fl.label} /></div>;
           if (fl.type === 'select') return <Select key={fl.name} className={span} label={fl.label} hint={fl.hint} value={v ?? ''} onChange={(e) => setF(setPath(f, fl.name, e.target.value))} options={fl.options} />;
           if (fl.type === 'parent') return <Select key={fl.name} className="col-span-2" label={fl.label} value={(v && v._id) || v || ''} onChange={(e) => setF(setPath(f, fl.name, e.target.value))} placeholder="— Top-level category —" options={parents.map((p) => ({ value: p._id, label: p.name }))} />;
-          return <Input key={fl.name} className={span} label={fl.label} required={fl.required} hint={fl.hint} type={fl.type === 'number' ? 'number' : 'text'} value={v ?? ''} onChange={(e) => setF(setPath(f, fl.name, fl.upper ? e.target.value.toUpperCase() : e.target.value))} />;
+          return <Input key={fl.name} className={span} label={fl.label} required={fl.required} hint={fl.hint} type={fl.type === 'number' ? 'number' : fl.type === 'password' ? 'password' : 'text'} autoComplete={fl.type === 'password' ? 'new-password' : undefined} value={v ?? ''} onChange={(e) => setF(setPath(f, fl.name, fl.upper ? e.target.value.toUpperCase() : e.target.value))} />;
         })}
         <div className="col-span-2 flex justify-end gap-2 pt-2 sm:col-span-4"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
