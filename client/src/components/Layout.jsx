@@ -177,6 +177,7 @@ function ChangePassword({ open, onClose }) {
 
 export default function Layout() {
   const { user, company, branches, branchId, setBranch, logout, can, accessToken } = useAuth();
+  const branchLogo = branches.find((b) => b._id === branchId)?.logoUrl; // switched store's own logo (set on Branches / Company page)
   const { theme, toggleTheme } = useUI();
   const [openGroup, setOpenGroup] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
@@ -251,7 +252,9 @@ export default function Layout() {
         <header className="flex h-14 items-center gap-3 px-4">
           <button type="button" className="rounded-lg p-2 text-ink-300 hover:bg-white/5 hover:text-white lg:hidden" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle menu">{mobileNav ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}</button>
           <NavLink to="/" className="flex shrink-0 items-center" title={company?.name || 'MARC'}>
-            <img src="/logo.png" alt="MARC" className="h-7 w-auto" />
+            {branchLogo
+              ? <img src={branchLogo} alt={company?.name || 'MARC'} className="h-8 w-auto max-w-[140px] rounded bg-white object-contain p-0.5" onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.className = 'h-7 w-auto'; e.currentTarget.src = '/logo.png'; }} />
+              : <img src="/logo.png" alt="MARC" className="h-7 w-auto" />}
           </NavLink>
           <div className="ml-2 flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 py-1 pl-2.5 pr-1 text-white">
             <Store className="h-4 w-4 text-brand-400" />
