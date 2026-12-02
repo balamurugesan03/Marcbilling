@@ -35,7 +35,7 @@ products.put('/:id', permit('product.edit'), validate(v.product.update), p.updat
 products.delete('/:id', permit('product.delete'), p.remove);
 
 const barcodes = express.Router();
-barcodes.get('/lookup/:code', permit('sale.create', 'product.view', 'purchase.create', 'purchase.edit', 'stock.transfer', 'stock.adjust', 'stock.view'), b.lookup);
+barcodes.get('/lookup/:code', permit('sale.create', 'sale.return', 'product.view', 'purchase.create', 'purchase.edit', 'stock.transfer', 'stock.adjust', 'stock.view'), b.lookup);
 barcodes.post('/validate', permit('product.create', 'product.edit', 'barcode.print'), validate(v.barcode.validate), b.validate);
 barcodes.post('/bulk-generate', permit('barcode.print'), validate(v.barcode.bulk), b.bulkGenerate);
 barcodes.post('/labels', permit('barcode.print'), validate(v.barcode.labels), b.labels);

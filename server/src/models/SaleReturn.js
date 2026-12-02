@@ -7,12 +7,13 @@ const saleReturnSchema = new Schema({
   returnNo: { type: String, required: true },
   type: { type: String, enum: ['return', 'exchange'], default: 'return' },
   exchangeId: { type: Schema.Types.ObjectId, ref: 'Exchange' },
-  saleId: { type: Schema.Types.ObjectId, ref: 'Sale', required: true, index: true },
+  saleId: { type: Schema.Types.ObjectId, ref: 'Sale', index: true }, // empty for a return without the bill
+  noBill: { type: Boolean, default: false },
   invoiceNumber: String,
   customerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
   customerName: String,
   items: [new Schema({
-    saleItemId: { type: Schema.Types.ObjectId, ref: 'SaleItem', required: true },
+    saleItemId: { type: Schema.Types.ObjectId, ref: 'SaleItem' },
     ...lineFields,
     categoryName: String,
     brandName: String,

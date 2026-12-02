@@ -192,6 +192,15 @@ const stockOf = async (token, branch, variantId) => (await call(token, 'GET', `/
     assert.strictEqual(await stockOf(A, ngl, ctx.vM._id), 19);
   });
 
+  await step('Return without bill (product code) → stock increases', async () => {
+    const before = await stockOf(A, ngl, ctx.vM._id);
+    const r = ok(await call(C, 'POST', '/returns', { items: [{ variantId: ctx.vM._id, qty: 1 }], refundMode: 'cash', reason: 'no bill' }), 'no-bill return');
+    assert.strictEqual(r.noBill, true);
+    assert.strictEqual(r.refundAmount, 999);
+    assert.strictEqual(await stockOf(A, ngl, ctx.vM._id), before + 1);
+    fails(await call(C, 'POST', '/returns', { items: [{ variantId: ctx.vM._id, qty: 1 }], refundMode: 'store_credit', reason: 'no bill' }), 400, 'no-bill store credit', /Without a bill/);
+  });
+
   await step('Exchange Black M → Black L (even) and → higher priced item (customer pays)', async () => {
     const inv = ok(await call(C, 'GET', `/sales/invoice/${ctx.sale.sale.invoiceNumber}`), 'invoice');
     const itemM = inv.items.find((i) => i.variantId === ctx.vM._id);

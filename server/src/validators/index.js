@@ -100,8 +100,9 @@ const sale = {
   cancel: z.object({ reason: str(300).min(3, 'Cancellation reason is required') }),
   hold: z.object({ customerId: optId, items: z.array(z.any()).min(1, 'Nothing to hold').max(500), billDiscount: money.optional(), amount: z.coerce.number(), note: optStr(200) }),
   return: z.object({
-    saleId: id, items: z.array(z.object({ saleItemId: id, qty: z.coerce.number().int().min(0) })).min(1),
-    refundMode: z.enum(['cash', 'card', 'upi', 'bank', 'store_credit', 'adjust_outstanding']).default('cash'), reason: str(300).min(2, 'Return reason is required'),
+    // saleId empty = return without the bill: items carry variantId (+ rate) instead of saleItemId
+    saleId: optId, items: z.array(z.object({ saleItemId: optId, variantId: optId, qty: z.coerce.number().int().min(0), rate: money.optional() })).min(1),
+    refundMode: z.enum(['cash', 'card', 'upi', 'bank', 'store_credit', 'adjust_outstanding']).default('cash'), reason: str(300).min(2, 'Return reason is required'), customerName: optStr(100),
   }),
   exchange: z.object({
     saleId: id, returnItems: z.array(z.object({ saleItemId: id, qty: z.coerce.number().int().min(0) })).min(1),

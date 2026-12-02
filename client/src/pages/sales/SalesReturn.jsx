@@ -8,10 +8,11 @@ import { PageHeader, DataTable } from '../../components/common';
 import { Tabs, Modal, StatusBadge } from '../../components/ui';
 import { inr, fdatetime, PAYMENT_LABELS } from '../../lib/format';
 import { printHtml, simpleDocHtml } from '../../lib/print';
-import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue } from './ReturnParts';
+import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue, NoBillReturn } from './ReturnParts';
 
 export default function SalesReturn() {
   const [tab, setTab] = useState('new');
+  const [mode, setMode] = useState('bill'); // bill | nobill
   const [inv, setInv] = useState(null);
   const [sel, setSel] = useState({});
   const [refundMode, setRefundMode] = useState('cash');
@@ -23,7 +24,7 @@ export default function SalesReturn() {
   const fresh = useLocation().state?.fresh;
   useEffect(() => {
     if (!fresh) return;
-    setTab('new'); setInv(null); setSel({}); setReason(''); setRefundMode('cash'); setDone(null);
+    setTab('new'); setMode('bill'); setInv(null); setSel({}); setReason(''); setRefundMode('cash'); setDone(null);
   }, [fresh]);
   const value = inv ? returnValue(inv.items, sel) : 0;
   const refund = Math.round(value);
@@ -44,7 +45,7 @@ export default function SalesReturn() {
     return null;
   };
   const printNote = (r) => printHtml(simpleDocHtml({
-    title: `Sales Return / Credit Note ${r.returnNo}`, company, subtitle: `Against invoice ${r.invoiceNumber}`,
+    title: `Sales Return / Credit Note ${r.returnNo}`, company, subtitle: r.noBill ? 'Return without bill' : `Against invoice ${r.invoiceNumber}`,
     meta: [['Date', fdatetime(r.createdAt)], ['Customer', r.customerName || 'Walk-in'], ['Refund mode', PAYMENT_LABELS[r.refundMode] || r.refundMode], ['Reason', r.reason || '-']],
     columns: [{ key: 'productName', label: 'Product' }, { key: 'sku', label: 'SKU' }, { key: 'size', label: 'Size' }, { key: 'color', label: 'Color' }, { key: 'qty', label: 'Qty', right: true }, { key: 'amt', label: 'Amount', right: true }],
     rows: r.items.map((i) => ({ ...i, amt: inr(i.amount) })),
@@ -57,6 +58,12 @@ export default function SalesReturn() {
       <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={[{ value: 'new', label: 'New return' }, { value: 'history', label: 'Return history' }]} /></div>
       {tab === 'new' ? (
         <div className="space-y-4">
+          <div className="flex gap-2">
+            <button type="button" className={mode === 'bill' ? 'btn-primary' : 'btn-secondary'} onClick={() => setMode('bill')}>With bill</button>
+            <button type="button" className={mode === 'nobill' ? 'btn-primary' : 'btn-secondary'} onClick={() => setMode('nobill')}>Without bill (product code)</button>
+          </div>
+          {mode === 'nobill' ? <NoBillReturn key={fresh} onDone={setDone} /> : (
+          <>
           <InvoiceFinder key={fresh} onLoad={(d) => { setInv(d); setSel({}); setRefundMode('cash'); }} />
           {inv && (
             <div className="card card-pad space-y-4">
@@ -79,12 +86,14 @@ export default function SalesReturn() {
               </div>
             </div>
           )}
+          </>
+          )}
         </div>
       ) : (
         <DataTable url="/returns" params={{ type: 'return' }} columns={[
           { key: 'returnNo', label: 'Return No', render: (r) => <span className="font-mono text-xs font-semibold">{r.returnNo}</span> },
           { key: 'createdAt', label: 'Date', render: (r) => fdatetime(r.createdAt) },
-          { key: 'invoiceNumber', label: 'Invoice', render: (r) => <span className="font-mono text-xs">{r.invoiceNumber}</span> },
+          { key: 'invoiceNumber', label: 'Invoice', render: (r) => (r.noBill ? <span className="text-xs font-semibold text-amber-600">No bill</span> : <span className="font-mono text-xs">{r.invoiceNumber}</span>) },
           { key: 'customerName', label: 'Customer', render: (r) => r.customerName || 'Walk-in' },
           { key: 'branch', label: 'Branch', render: (r) => r.branchId?.name },
           { key: 'totalQty', label: 'Qty', num: true },
