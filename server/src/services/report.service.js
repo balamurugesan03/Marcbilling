@@ -506,8 +506,8 @@ const REPORTS = {
           taxable: round2(s.totals.taxable), tax: round2(s.totals.totalTax), total: round2(s.totals.grandTotal),
           // cash kept = cash handed over minus the change given back
           cash: round2(by(s, ['cash']) - (Number(s.changeReturned) || 0)), upi: by(s, ['upi']), card: by(s, ['card']), other: by(s, OTHER),
-          // profit = sale value without GST − purchase cost of the pieces on the bill
-          cost: round2(s.costTotal || 0), profit: round2(s.totals.taxable - (s.costTotal || 0)),
+          // profit = bill amount (what the customer paid) − purchase cost of the pieces on the bill
+          cost: round2(s.costTotal || 0), profit: round2(s.totals.grandTotal - (s.costTotal || 0)),
         };
       });
       const sum = (list) => Object.fromEntries(KEYS.map((k) => [k, round2(list.reduce((a, r) => a + (Number(r[k]) || 0), 0))]));
@@ -521,15 +521,15 @@ const REPORTS = {
       // cards above the table: how much came in each way, and With / Without GST split
       const kind = (tone) => { const l = bills.filter((x) => x.tone === tone); return { bills: l.length, total: sum(l).total }; };
       // returns taken on the Sales Return page in this period take their profit back
-      const [ret] = await SaleReturn.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, createdAt: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: null, taxable: { $sum: '$taxable' }, cost: { $sum: '$costTotal' } } }]);
+      const [ret] = await SaleReturn.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, createdAt: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: null, taxable: { $sum: '$taxable' }, amount: { $sum: '$amount' }, cost: { $sum: '$costTotal' } } }]);
       const [pur] = await Purchase.aggregate([{ $match: { companyId: ctx.companyId, ...ctx.branch, status: 'received', invoiceDate: { $gte: ctx.from, $lte: ctx.to } } }, { $group: { _id: null, total: { $sum: '$totals.grandTotal' }, taxable: { $sum: '$totals.taxable' } } }]);
-      const returnProfit = round2((ret?.taxable || 0) - (ret?.cost || 0));
+      const returnProfit = round2((ret?.amount || 0) - (ret?.cost || 0));
       r.summary = {
         bills: bills.length, ...r.totals, withGst: kind('gst'), withoutGst: kind('nogst'),
         netCost: round2(r.totals.cost - (ret?.cost || 0)), netProfit: round2(r.totals.profit - returnProfit),
-        netTaxable: round2(r.totals.taxable - (ret?.taxable || 0)), purchases: round2(pur?.total || 0),
+        netTaxable: round2(r.totals.taxable - (ret?.taxable || 0)), netSales: round2(r.totals.total - (ret?.amount || 0)), purchases: round2(pur?.total || 0),
       };
-      r.summary.margin = r.summary.netTaxable ? round2((r.summary.netProfit / r.summary.netTaxable) * 100) : 0;
+      r.summary.margin = r.summary.netSales ? round2((r.summary.netProfit / r.summary.netSales) * 100) : 0;
       return r;
     },
   },
@@ -744,17 +744,16 @@ const REPORTS = {
       const pm = new Map(lastBuy.map((p) => [String(p._id), p]));
       const rows = [...by.values()].map((g) => {
         const p = pm.get(String(g.variantId)) || {};
-        const profit = round2(g.taxable - g.cost);
+        const profit = round2(g.sales - g.cost); // sale amount − purchase cost
         return {
           variantId: g.variantId, productName: g.productName, sku: g.sku, size: g.size, color: g.color, qty: g.qty, returned: g.returned, netQty: g.qty - g.returned,
-          sales: round2(g.sales), cost: round2(g.cost), profit, margin: g.taxable ? round2((profit / g.taxable) * 100) : 0,
+          sales: round2(g.sales), cost: round2(g.cost), profit, margin: g.sales ? round2((profit / g.sales) * 100) : 0,
           cash: round2(g.cash), upi: round2(g.upi), card: round2(g.card), other: round2(g.other), stock: sm.get(String(g.variantId)) ?? 0,
           lastPurchase: p.date, purchaseRate: p.rate, supplier: p.supplier || '', purchaseNo: p.purchaseNo || '',
         };
       }).sort((a, b) => b.sales - a.sales);
       const res = paginateRows(rows, ctx, ['qty', 'returned', 'netQty', 'sales', 'cost', 'profit', 'cash', 'upi', 'card', 'other', 'stock']);
-      const tTaxable = [...by.values()].reduce((a, g) => a + g.taxable, 0);
-      res.totals.margin = tTaxable ? round2((res.totals.profit / tTaxable) * 100) : 0;
+      res.totals.margin = res.totals.sales ? round2((res.totals.profit / res.totals.sales) * 100) : 0;
       return res;
     },
   },
@@ -880,7 +879,7 @@ async function productDetail(req, variantId) {
       date: l.createdAt, invoiceNumber: l.invoiceNumber, branch: names.get(String(l.branchId)) || '',
       customer: b.customer?.name || 'Walk-in', mobile: b.customer?.mobile || '', cashier: b.cashierName || '',
       qty: l.qty, returned, rate: l.rate, discount: round2(l.discount || 0), amount: round2(l.amount),
-      profit: round2((l.taxable || 0) * (l.qty > 0 ? (l.qty - returned) / l.qty : 1) - (l.costPrice || 0) * (l.qty > 0 ? l.qty - returned : l.qty)),
+      profit: round2(amount - (l.costPrice || 0) * (l.qty > 0 ? l.qty - returned : l.qty)),
       returnOf: l.returnOf?.invoiceNumber || '',
       payment: pays.map((p) => `${modeName(p.mode)} ${round2(Math.abs(p.amount))}`).join(' + ') || '-',
     };
