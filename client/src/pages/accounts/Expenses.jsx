@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Receipt, Plus, Ban } from 'lucide-react';
 import { get, post, put, errMsg } from '../../lib/api';
@@ -7,7 +7,7 @@ import { useAuth } from '../../store/auth';
 import { confirm } from '../../store/ui';
 import { useDebounce } from '../../hooks';
 import { PageHeader, DataTable, SearchBox, DateRange, defaultRange, BranchSelect } from '../../components/common';
-import { Modal, StatusBadge } from '../../components/ui';
+import { Modal, StatusBadge, Kbd } from '../../components/ui';
 import { inr, fdate, isoDate, PAYMENT_LABELS } from '../../lib/format';
 
 function ExpenseForm({ doc, cats, onClose, onDone }) {
@@ -54,6 +54,14 @@ export default function Expenses() {
   const [reloadKey, setReloadKey] = useState(0);
   const ds = useDebounce(search, 300);
   useEffect(() => { get('/expense-categories', { all: 'true', active: 'true' }).then((d) => setCats(d.items)).catch(() => {}); }, []);
+  // F10 (from any page) opens the new expense form once the categories are loaded
+  const { state } = useLocation();
+  const opened = useRef(null);
+  useEffect(() => {
+    if (!state?.fresh || state.open !== 'new' || opened.current === state.fresh || !cats.length) return;
+    opened.current = state.fresh;
+    setEdit({});
+  }, [state?.fresh, cats.length]);
   const cancel = async (r) => {
     if (!(await confirm({ title: `Cancel expense ${r.expenseNo}?`, danger: true, confirmText: 'Cancel expense' }))) return;
     try { await post(`/expenses/${r._id}/cancel`); toast.success('Expense cancelled'); setReloadKey((k) => k + 1); } catch (e) { toast.error(errMsg(e)); }
@@ -61,7 +69,7 @@ export default function Expenses() {
   return (
     <div>
       <PageHeader icon={Receipt} title="Expenses" subtitle={summary ? `Total ${inr(summary.total)} for the period` : 'Branch expenses (cash / bank)'}
-        actions={<><Link to="/admin/expense-categories" className="btn-secondary">Categories</Link>{can('expense.create') && <button type="button" className="btn-primary" onClick={() => setEdit({})} disabled={!cats.length}><Plus className="h-4 w-4" /> New expense</button>}</>} />
+        actions={<><Link to="/admin/expense-categories" className="btn-secondary">Categories</Link>{can('expense.create') && <button type="button" className="btn-primary" onClick={() => setEdit({})} disabled={!cats.length}><Plus className="h-4 w-4" /> New expense <Kbd>F10</Kbd></button>}</>} />
       <DataTable url="/expenses" params={{ search: ds, ...range, categoryId, paymentMode: mode }} reloadKey={reloadKey} onData={(d) => setSummary(d.summary)}
         toolbar={<>
           <SearchBox value={search} onChange={setSearch} className="w-60" />

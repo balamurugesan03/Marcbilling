@@ -22,7 +22,7 @@ import { InvoiceFinder, BillSummary, ReturnItemsTable, returnValue, ProductBillF
 const SHORTCUTS = [
   ['F1', 'Sales / new bill (any page)'], ['F3', 'Direct print last bill'], ['F4', 'Purchase entry (any page)'],
   ['F5', 'New product (any page)'], ['F6', 'Reports (any page)'], ['F7', 'Sales summary, product-wise (any page)'], ['F8', 'Purchase summary (any page)'],
-  ['F9', 'Cash payment (any page)'], ['F10', 'Cash receipt (any page)'], ['F11', 'GST billing (any page)'], ['F12', 'GST report (any page)'], ['Alt+S', 'Product search'], ['Alt+P / Enter', 'Payment'],
+  ['F9', 'Cash payment (any page)'], ['F10', 'New expense (any page)'], ['F11', 'GST billing (any page)'], ['F12', 'GST report (any page)'], ['Alt+S', 'Product search'], ['Alt+P / Enter', 'Payment'],
   ['F2', 'Sales return from an old bill (popup)'], ['M', 'Customer does not want it: return 1 (minus line)'], ['Ctrl+R', 'Item from an earlier bill: return'], ['Alt+C', 'Customer search'], ['Alt+N', 'New customer'], ['H', 'Hold bill'], ['R', 'Recall bill'], ['Del', 'Remove selected item'],
   ['Q', 'Change quantity'], ['D', 'Item discount'], ['B', 'Bill discount'], ['E', 'Change rate'], ['↑ / ↓', 'Select item'], ['+ / −', 'Qty of selected (empty scan box)'],
   ['3*CODE', 'Scan with quantity'], ['Esc', 'Close popup'],

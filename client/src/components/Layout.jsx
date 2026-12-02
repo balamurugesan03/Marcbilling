@@ -198,7 +198,7 @@ export default function Layout() {
 
   // app-wide function keys (passed on to the popup while one is open, e.g. F10 = full cash in payment):
   // F1 sales (new bill) · F2 sales return · F4 purchase entry · F5 new product · F6 reports
-  // F7 sales summary (product-wise) · F8 purchase summary · F9 cash payment (supplier) · F10 cash receipt (customer)
+  // F7 sales summary (product-wise) · F8 purchase summary · F9 cash payment (supplier) · F10 new expense
   // F11 GST billing (GPay / card bills) · F12 GST report (tax-wise)
   // (F3 = direct print of the last bill, handled inside POS).
   // With restart, a fresh state value tells the page to start over even when it is already open;
@@ -230,7 +230,7 @@ export default function Layout() {
     F7: report(['/reports/Financial?r=sales_summary_product', 'reports.financial'], ['/reports/Sales?r=sales_product', 'reports.view']),
     F8: report(['/reports/Financial?r=fin_purchase', 'reports.financial'], ['/reports/Purchase?r=purchase_datewise', 'reports.view']),
     F9: goTo('/accounts/payments', 'payment.create', { restart: true, state: { open: 'supplier', mode: 'cash' } }),
-    F10: goTo('/accounts/payments', 'payment.create', { restart: true, state: { open: 'customer', mode: 'cash' } }),
+    F10: goTo('/accounts/expenses', 'expense.create', { restart: true, state: { open: 'new' } }), // new expense form
     F11: goTo('/reports/Financial?r=gst_billing', 'reports.financial'), // GST billing: GPay / card bills
     F12: goTo('/reports/Financial?r=gst_taxwise', 'reports.financial'), // GST report, each tax rate separately
   });
