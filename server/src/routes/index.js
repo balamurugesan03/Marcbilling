@@ -40,4 +40,8 @@ router.use('/settings', acc.settings);
 router.use('/audit-logs', acc.auditLogs);
 router.use('/backups', acc.backups);
 
+const led = require('./ledger.routes');
+router.use('/ledger', led.ledger);
+router.use('/salary', led.salary);
+
 module.exports = router;

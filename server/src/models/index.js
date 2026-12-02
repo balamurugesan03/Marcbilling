@@ -34,4 +34,9 @@ module.exports = {
   CashSession: require('./CashSession'),
   AuditLog: require('./AuditLog'),
   Backup: require('./Backup'),
+  Account: require('./Account'),
+  Voucher: require('./Voucher'),
+  Employee: require('./Employee'),
+  SalaryPayment: require('./SalaryPayment'),
+  EmployeeAdvance: require('./EmployeeAdvance'),
 };

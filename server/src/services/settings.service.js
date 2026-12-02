@@ -41,7 +41,13 @@ function fyLabel(d) {
  * Tokens: {YYYY} {YY} {MM} {FY} {BRANCH} {SEQ:n}
  */
 // series added later: companies whose settings were saved before they existed use these
-const SERIES_DEFAULTS = { invoiceNoGst: { pattern: 'NG-{YYYY}-{SEQ:6}', scope: 'company', reset: 'yearly' } };
+const SERIES_DEFAULTS = {
+  invoiceNoGst: { pattern: 'NG-{YYYY}-{SEQ:6}', scope: 'company', reset: 'yearly' },
+  voucher: { pattern: 'JV-{YYYY}-{SEQ:5}', scope: 'company', reset: 'yearly' },
+  salary: { pattern: 'SAL-{YYYY}-{SEQ:5}', scope: 'company', reset: 'yearly' },
+  advance: { pattern: 'ADV-{YYYY}-{SEQ:5}', scope: 'company', reset: 'yearly' },
+  employee: { pattern: 'EMP-{SEQ:4}', scope: 'company', reset: 'never' },
+};
 
 async function nextNumber(companyId, series, { branchId, session = null } = {}) {
   const settings = await get(companyId);

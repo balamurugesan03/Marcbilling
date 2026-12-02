@@ -31,6 +31,16 @@ const Reports = lazy(() => import('./pages/reports/Reports'));
 const Cash = lazy(() => import('./pages/accounts/Cash'));
 const Payments = lazy(() => import('./pages/accounts/Payments'));
 const Expenses = lazy(() => import('./pages/accounts/Expenses'));
+const Salary = lazy(() => import('./pages/accounts/Salary'));
+const book = (name) => lazy(() => import('./pages/accounts/Books').then((m) => ({ default: m[name] })));
+const ChartOfAccounts = book('ChartOfAccounts');
+const Vouchers = book('Vouchers');
+const LedgerStatement = book('LedgerStatement');
+const DayBook = book('DayBook');
+const TrialBalance = book('TrialBalance');
+const ProfitLossAc = book('ProfitLossAc');
+const BalanceSheet = book('BalanceSheet');
+const Outstanding = book('Outstanding');
 const Company = lazy(() => import('./pages/admin/Company'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const Roles = lazy(() => import('./pages/admin/Roles'));
@@ -100,6 +110,15 @@ export default function App() {
           {r('/accounts/cash', <Cash />, ['cash.manage'])}
           {r('/accounts/payments', <Payments />, ['payment.view', 'payment.create'])}
           {r('/accounts/expenses', <Expenses />, ['expense.view'])}
+          {r('/accounts/chart', <ChartOfAccounts />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/vouchers', <Vouchers />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/ledger', <LedgerStatement />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/day-book', <DayBook />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/trial-balance', <TrialBalance />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/profit-loss', <ProfitLossAc />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/balance-sheet', <BalanceSheet />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/outstanding', <Outstanding />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/salary', <Salary />, ['salary.view', 'salary.manage'])}
           {r('/admin/company', <Company />, ['branch.edit'])}
           {r('/admin/branches', <Masters kind="branches" />, ['branch.create', 'branch.edit'])}
           {r('/admin/users', <Users />, ['user.view'])}

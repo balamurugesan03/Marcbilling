@@ -5,7 +5,7 @@ const { connectDB } = require('./config/db');
 const app = require('./app');
 const socket = require('./socket');
 const { Permission, Role } = require('./models');
-const { PERMISSIONS, ALL_PERMISSIONS, normalizePermissions } = require('./constants/permissions');
+const { PERMISSIONS, ALL_PERMISSIONS, DEFAULT_ROLES, ADDED_KEYS, normalizePermissions } = require('./constants/permissions');
 
 async function syncPermissions() {
   await Permission.bulkWrite(PERMISSIONS.map((p) => ({ updateOne: { filter: { key: p.key }, update: { $set: p }, upsert: true } })));
@@ -13,7 +13,10 @@ async function syncPermissions() {
   // roles saved with the older "manage" keys get the matching module-wise view/create/edit/delete keys
   const roles = await Role.find().select('code permissions');
   for (const role of roles) {
-    const next = role.code === 'super_admin' ? ALL_PERMISSIONS : normalizePermissions(role.permissions);
+    let next = role.code === 'super_admin' ? ALL_PERMISSIONS : normalizePermissions(role.permissions);
+    // accounts / salary keys: system roles that never had any of them get their defaults
+    const def = DEFAULT_ROLES.find((d) => d.code === role.code);
+    if (def && !next.some((k) => ADDED_KEYS.includes(k))) next = [...next, ...def.permissions.filter((k) => ADDED_KEYS.includes(k))];
     if (next.length !== role.permissions.length || next.some((k, i) => k !== role.permissions[i])) {
       role.permissions = next;
       await role.save();

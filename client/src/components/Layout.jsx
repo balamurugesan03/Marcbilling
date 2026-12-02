@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import {
-  LayoutDashboard, ShoppingCart, Package, Truck, Warehouse, Users, BarChart3, Wallet, Settings, ChevronDown, Moon, Sun,
+  LayoutDashboard, ShoppingCart, Package, Truck, Warehouse, Users, BarChart3, Wallet, BookOpen, Settings, ChevronDown, Moon, Sun,
   LogOut, Menu, X, Store, KeyRound, Building2,
 } from 'lucide-react';
 import { useAuth } from '../store/auth';
@@ -74,6 +74,19 @@ export const NAV = [
       { label: 'Payments', to: '/accounts/payments', perm: ['payment.view', 'payment.create'] },
       { label: 'Expenses', to: '/accounts/expenses', perm: ['expense.view'] },
       { label: 'Expense Categories', to: '/admin/expense-categories', perm: ['expense.view'] },
+      { label: 'Employees & Salary', to: '/accounts/salary', perm: ['salary.view', 'salary.manage'] },
+    ],
+  },
+  {
+    label: 'Books of Accounts', icon: BookOpen, children: [
+      { label: 'Chart of Accounts', to: '/accounts/chart', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Journal / Contra', to: '/accounts/vouchers', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Ledger', to: '/accounts/ledger', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Day Book', to: '/accounts/day-book', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Trial Balance', to: '/accounts/trial-balance', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Profit & Loss A/c', to: '/accounts/profit-loss', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Balance Sheet', to: '/accounts/balance-sheet', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Outstanding', to: '/accounts/outstanding', perm: ['ledger.view', 'ledger.edit'] },
     ],
   },
   {

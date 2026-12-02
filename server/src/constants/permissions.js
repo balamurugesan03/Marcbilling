@@ -48,6 +48,11 @@ const PERMISSIONS = [
   P('expense.edit', 'Expenses', 'edit', 'Edit expenses'),
   P('expense.delete', 'Expenses', 'delete', 'Cancel expenses'),
 
+  P('ledger.view', 'Accounts (Ledger)', 'view', 'Ledgers, day book, trial balance, P&L, balance sheet, outstanding'),
+  P('ledger.edit', 'Accounts (Ledger)', 'edit', 'Journal / contra vouchers, new ledgers, opening balances'),
+  P('salary.view', 'Employees & Salary', 'view', 'View employees, salary and advances'),
+  P('salary.manage', 'Employees & Salary', 'edit', 'Add employees, pay salary, give advances'),
+
   P('cash.manage', 'Cash', 'other', 'Cash session / cash in-out'),
 
   P('reports.view', 'Reports', 'view', 'Reports'),
@@ -111,8 +116,12 @@ const DEFAULT_ROLES = [
   {
     code: 'accountant', name: 'Accountant', allBranches: true, system: true, maxDiscountPercent: 0,
     permissions: ['dashboard.view', 'sale.view', 'purchase.view', 'supplier.view', 'customer.view', 'payment.view', 'payment.create',
-      'expense.view', 'expense.create', 'expense.edit', 'expense.delete', 'cash.manage', 'reports.view', 'reports.financial', 'stock.view', 'product.view'],
+      'expense.view', 'expense.create', 'expense.edit', 'expense.delete', 'cash.manage', 'reports.view', 'reports.financial', 'stock.view', 'product.view',
+      'ledger.view', 'ledger.edit', 'salary.view', 'salary.manage'],
   },
 ];
 
-module.exports = { PERMISSIONS, ALL_PERMISSIONS: ALL, DEFAULT_ROLES, LEGACY_PERMISSIONS: LEGACY, normalizePermissions };
+// keys added later: system roles that have none of them get their defaults once (start-up)
+const ADDED_KEYS = ['ledger.view', 'ledger.edit', 'salary.view', 'salary.manage'];
+
+module.exports = { PERMISSIONS, ALL_PERMISSIONS: ALL, DEFAULT_ROLES, LEGACY_PERMISSIONS: LEGACY, ADDED_KEYS, normalizePermissions };
