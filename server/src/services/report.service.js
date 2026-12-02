@@ -290,11 +290,38 @@ const REPORTS = {
   },
   sales_returns: {
     group: 'Sales', title: 'Sales Returns Register',
-    columns: [C('date', 'Date', 'date'), C('returnNo', 'Return No'), C('type', 'Type'), C('invoiceNumber', 'Invoice'), C('customerName', 'Customer'), num('totalQty', 'Qty'), money('taxable', 'Taxable'), money('totalTax', 'GST'), money('amount', 'Value'), C('refundMode', 'Refund Mode'), C('createdByName', 'By')],
-    run: (ctx) => {
+    columns: [C('date', 'Date', 'date'), C('returnNo', 'Return No / Bill'), C('type', 'Type'), C('invoiceNumber', 'Original Bill'), C('customerName', 'Customer'), num('totalQty', 'Qty'), money('taxable', 'Taxable'), money('totalTax', 'GST'), money('amount', 'Value'), C('refundMode', 'Refund Mode'), C('createdByName', 'By')],
+    // Return No = the return entry (Sales Return page) or the POS bill the items came back on; Invoice = the original bill
+    run: async (ctx) => {
       const m = { companyId: ctx.companyId, ...ctx.branch, createdAt: { $gte: ctx.from, $lte: ctx.to } };
-      if (ctx.search) m.$or = [{ returnNo: new RegExp(escapeRegex(ctx.search), 'i') }, { invoiceNumber: new RegExp(escapeRegex(ctx.search), 'i') }];
-      return facet(SaleReturn, [{ $match: m }, { $sort: { createdAt: -1 } }, { $project: { date: '$createdAt', returnNo: 1, type: 1, invoiceNumber: 1, customerName: 1, totalQty: 1, taxable: 1, totalTax: 1, amount: 1, refundMode: 1, createdByName: 1 } }], ctx, ['totalQty', 'taxable', 'totalTax', 'amount']);
+      const page = await SaleReturn.find(m).sort({ createdAt: -1 })
+        .select('createdAt returnNo type noBill invoiceNumber customerName totalQty taxable totalTax amount refundMode createdByName').lean();
+      const rows = page.map((r) => ({
+        date: r.createdAt, returnNo: r.returnNo, type: r.type === 'exchange' ? 'Exchange' : 'Return', invoiceNumber: r.noBill ? 'No bill' : r.invoiceNumber,
+        customerName: r.customerName || 'Walk-in', totalQty: r.totalQty, taxable: round2(r.taxable), totalTax: round2(r.totalTax), amount: round2(r.amount),
+        refundMode: r.refundMode, createdByName: r.createdByName,
+      }));
+      // returns taken inside a POS bill (minus lines): one row per bill and original invoice
+      const lines = await SaleItem.aggregate([
+        { $match: saleMatch(ctx, { qty: { $lt: 0 } }) },
+        { $group: { _id: { s: '$saleId', o: '$returnOf.invoiceNumber' }, date: { $first: '$createdAt' }, bill: { $first: '$invoiceNumber' }, qty: { $sum: '$qty' }, taxable: { $sum: '$taxable' }, tax: { $sum: '$taxAmount' }, amount: { $sum: '$amount' } } },
+      ]);
+      const sales = await Sale.find({ _id: { $in: [...new Set(lines.map((l) => String(l._id.s)))] } }).select('customer cashierName payments refundMode').lean();
+      const sm = new Map(sales.map((s) => [String(s._id), s]));
+      lines.forEach((l) => {
+        const s = sm.get(String(l._id.s)) || {};
+        rows.push({
+          date: l.date, returnNo: l.bill, type: 'POS bill', invoiceNumber: l._id.o || 'No bill', customerName: s.customer?.name || 'Walk-in',
+          totalQty: -l.qty, taxable: round2(-l.taxable), totalTax: round2(-l.tax), amount: round2(-l.amount),
+          refundMode: 'adjusted in bill', createdByName: s.cashierName,
+        });
+      });
+      let out = rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+      if (ctx.search) {
+        const rx = new RegExp(escapeRegex(ctx.search), 'i');
+        out = out.filter((r) => rx.test(r.returnNo || '') || rx.test(r.invoiceNumber || '') || rx.test(r.customerName || ''));
+      }
+      return paginateRows(out, ctx, ['totalQty', 'taxable', 'totalTax', 'amount']);
     },
   },
 
