@@ -1,5 +1,6 @@
 // Employees, monthly salary (attendance / leave cut, advance recovery), advances, salary register and slip.
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
@@ -70,7 +71,10 @@ export async function printSlip(id) {
 }
 
 export default function Salary() {
-  const [tab, setTab] = useState('month');
+  const location = useLocation();
+  const [tab, setTab] = useState(location.state?.tab || 'month');
+  // F8 (any page) opens the Advance / Loan tab, even when this page is already open
+  useEffect(() => { if (location.state?.tab) setTab(location.state.tab); }, [location.state?.fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div>
       <PageHeader icon={Users} title="Employees & Salary" subtitle="Employee master, monthly salary with leave cut, advances and salary slips. Salary posts to the books automatically" />
