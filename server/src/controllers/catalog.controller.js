@@ -18,6 +18,7 @@ module.exports = {
   masterHandlers,
   products: {
     list: asyncHandler(async (req, res) => ok(res, await product.list(req))),
+    nextCode: asyncHandler(async (req, res) => ok(res, await product.nextCode(req))),
     get: asyncHandler(async (req, res) => ok(res, await product.get(req, req.params.id))),
     create: asyncHandler(async (req, res) => ok(res, await product.create(req, req.body), 201)),
     update: asyncHandler(async (req, res) => ok(res, await product.update(req, req.params.id, req.body))),

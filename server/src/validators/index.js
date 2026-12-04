@@ -61,7 +61,7 @@ const productBase = {
   status: z.enum(['active', 'inactive']).optional(), variants: z.array(variant).min(1, 'At least one variant is required').max(300),
 };
 const product = {
-  create: z.object({ ...productBase, productCode: str(30).min(1, 'Product code is required'), openingStockBranchId: optId }),
+  create: z.object({ ...productBase, openingStockBranchId: optId }), // blank productCode = auto (SAR001 ...)
   update: z.object({ ...productBase, applyPricesToVariants: z.boolean().optional() }),
 };
 

@@ -65,6 +65,7 @@ export default function ProductForm() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
   const [errors, setErrors] = useState({});
+  const [codeAuto, setCodeAuto] = useState(!id); // new product: code follows the supplier (SAR001 ...) until typed by hand
 
   useEffect(() => {
     get('/categories', { all: 'true', parentId: 'root', active: 'true' }).then((d) => setCats(d.items)).catch(() => {});
@@ -87,6 +88,15 @@ export default function ProductForm() {
     if (!f.categoryId) { setSubs([]); return; }
     get('/categories', { all: 'true', parentId: f.categoryId }).then((d) => setSubs(d.items)).catch(() => {});
   }, [f.categoryId]);
+  // auto product code: 3 letters of the supplier's name + next number (Saravana Tex -> SAR001, SAR002 ...)
+  useEffect(() => {
+    if (id || !codeAuto) return undefined;
+    if (!f.supplierId) { setF((p) => ({ ...p, productCode: '' })); return undefined; }
+    let live = true;
+    get('/products/next-code', { supplierId: f.supplierId })
+      .then((r) => { if (live) setF((p) => ({ ...p, productCode: r.productCode })); }).catch(() => {});
+    return () => { live = false; };
+  }, [id, codeAuto, f.supplierId]);
 
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
   // Accessories: no sizes (the size box and column are hidden, Generate makes one variant per colour)
@@ -122,6 +132,7 @@ export default function ProductForm() {
     const e = {};
     if (!f.name.trim()) e.name = 'Product name is required';
     if (!f.productCode.trim()) e.productCode = 'Product code is required';
+    if (!id && !sp.get('return') && !f.supplierId) e.supplierId = 'Select the supplier';
     if (!f.categoryId) e.categoryId = 'Category is required';
     if (f.sellingPrice === '' || Number(f.sellingPrice) < 0) e.sellingPrice = 'Selling price is required';
     if (f.mrp === '' || Number(f.mrp) < 0) e.mrp = 'MRP is required';
@@ -168,7 +179,7 @@ export default function ProductForm() {
         <p className="text-sm text-ink-500">{saved.productCode} · {saved.variants.length} variants with barcodes</p>
         <div className="mt-6 flex justify-center gap-2">
           {can('barcode.print') && <button type="button" className="btn-secondary" onClick={() => navigate('/products/labels', { state: { variants: saved.variants.map((v) => ({ ...v, qty: Math.max(1, v.stock || 1) })) } })}><Printer className="h-4 w-4" /> Print barcode labels</button>}
-          <button type="button" className="btn-secondary" onClick={() => { setSaved(null); setF(empty); setVariants([]); navigate('/products/new'); }}>Add another</button>
+          <button type="button" className="btn-secondary" onClick={() => { setSaved(null); setF({ ...empty, supplierId: f.supplierId }); setCodeAuto(true); setVariants([]); navigate('/products/new'); }}>Add another</button>
           <button type="button" className="btn-primary" onClick={() => navigate('/products')}>Done</button>
         </div>
       </div>
@@ -181,13 +192,14 @@ export default function ProductForm() {
         actions={<><button type="button" className="btn-secondary" onClick={() => navigate(-1)}>Cancel</button><button type="button" className="btn-primary" onClick={save} disabled={saving}><Save className="h-4 w-4" /> {saving ? 'Saving…' : 'Save product'}</button></>} />
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="card card-pad grid grid-cols-2 gap-3 xl:col-span-2 md:grid-cols-4">
-          <Input className="col-span-2" label="Product name" required value={f.name} onChange={set('name')} error={errors.name} placeholder="e.g. Round Neck Cotton T-Shirt" />
-          <Input label="Product code" required value={f.productCode} onChange={set('productCode')} error={errors.productCode} placeholder="e.g. TS101" />
+          <Select className="col-span-2" label="Supplier" required={!id && !sp.get('return')} value={f.supplierId} onChange={set('supplierId')} placeholder="Select supplier" options={suppliers.map((s) => ({ value: s._id, label: s.name }))} error={errors.supplierId} />
+          <Input label="Product code" required value={f.productCode} onChange={(e) => { setCodeAuto(false); set('productCode')(e); }} error={errors.productCode}
+            placeholder={id ? '' : 'Auto (select supplier)'} hint={!id && codeAuto && f.productCode ? 'Auto from supplier, type to change' : undefined} />
           <Select label="Status" value={f.status} onChange={set('status')} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
+          <Input className="col-span-2" label="Product name" required value={f.name} onChange={set('name')} error={errors.name} placeholder="e.g. Round Neck Cotton T-Shirt" />
           <Select label="Category" required value={f.categoryId} onChange={onCategory} placeholder="Select" options={cats.map((c) => ({ value: c._id, label: c.name }))} error={errors.categoryId} />
           <Select label="Sub category" value={f.subCategoryId} onChange={set('subCategoryId')} placeholder="None" options={subs.map((c) => ({ value: c._id, label: c.name }))} />
           <Select label="Brand" value={f.brandId} onChange={set('brandId')} placeholder="None" options={brands.map((b) => ({ value: b._id, label: b.name }))} />
-          <Select label="Supplier" value={f.supplierId} onChange={set('supplierId')} placeholder="None" options={suppliers.map((s) => ({ value: s._id, label: s.name }))} />
           <Select label="Gender" value={f.gender} onChange={set('gender')} options={GENDERS} />
           <Select label="Season" value={f.season} onChange={set('season')} options={SEASONS} />
           <Input label="HSN code" value={f.hsnCode} onChange={set('hsnCode')} />

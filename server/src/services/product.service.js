@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Product, ProductVariant, Category, Brand, Stock, SaleItem, Barcode } = require('../models');
+const { Product, ProductVariant, Category, Brand, Stock, SaleItem, Barcode, Supplier } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { paginate, escapeRegex, pick } = require('../utils/common');
 const { runInTransaction } = require('../utils/transaction');
@@ -115,12 +115,39 @@ async function buildVariant(req, session, product, refs, v, takenSkus) {
   return created;
 }
 
+/** 3-letter code prefix from the supplier's name (Saravana Tex -> SAR); no supplier -> PRD. */
+async function codePrefix(companyId, supplierId, session = null) {
+  if (!supplierId) return 'PRD';
+  const sup = await Supplier.findOne({ _id: supplierId, companyId }).select('name code').session(session).lean();
+  if (!sup) throw ApiError.badRequest('Supplier not found');
+  const p = slug(sup.name, 3);
+  return p.length >= 2 ? p : (slug(sup.code, 3) || 'PRD');
+}
+
+/** Next free code in the prefix series: SAR001, SAR002 ... (counts deleted products too, codes stay unique). */
+async function nextCodeFor(companyId, prefix, session = null) {
+  const rx = new RegExp(`^${escapeRegex(prefix)}(\\d+)$`);
+  const rows = await Product.find({ companyId, productCode: { $regex: rx } }).select('productCode').session(session).lean();
+  const max = rows.reduce((m, r) => Math.max(m, Number(rx.exec(r.productCode)?.[1]) || 0), 0);
+  return `${prefix}${String(max + 1).padStart(3, '0')}`;
+}
+
+/** GET /products/next-code?supplierId= : preview of the auto code for the form. */
+async function nextCode(req) {
+  if (!req.query.supplierId) throw ApiError.badRequest('Select a supplier');
+  const prefix = await codePrefix(req.companyId, req.query.supplierId);
+  return { prefix, productCode: await nextCodeFor(req.companyId, prefix) };
+}
+
 async function create(req, data) {
   checkPrices(data);
   checkVariantPayload(data.variants);
   const result = await runInTransaction(async (session) => {
     const refs = await resolveRefs(req.companyId, data, session);
-    const productCode = data.productCode.toUpperCase();
+    // blank code -> next in the supplier's series (Saravana Tex -> SAR001, SAR002 ...)
+    const typed = String(data.productCode || '').trim().toUpperCase();
+    const productCode = typed || await nextCodeFor(req.companyId, await codePrefix(req.companyId, data.supplierId, session), session);
+    if (await Product.exists({ companyId: req.companyId, productCode }).session(session)) throw ApiError.conflict(`Product code "${productCode}" is already used`);
     const [product] = await Product.create([{
       ...pick(data, PRODUCT_FIELDS), productCode, companyId: req.companyId, createdBy: req.user._id,
       branchId: req.branchId || data.openingStockBranchId || undefined,
@@ -351,4 +378,4 @@ async function listVariants(req) {
   return res;
 }
 
-module.exports = { create, update, remove, get, list, searchVariants, listVariants };
+module.exports = { nextCode, create, update, remove, get, list, searchVariants, listVariants };

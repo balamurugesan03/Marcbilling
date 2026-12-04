@@ -27,6 +27,7 @@ const expenseCategories = masterRouter('expenseCategory', v.master.expenseCatego
 const products = express.Router();
 products.get('/variants/search', permit(...ANY_PRODUCT, 'stock.transfer', 'stock.adjust'), p.searchVariants);
 products.get('/variants', permit(...ANY_PRODUCT), p.listVariants);
+products.get('/next-code', permit('product.create', 'product.edit'), p.nextCode);
 products.post('/images', permit('product.create', 'product.edit'), imageUpload.array('images', 8), p.uploadImages);
 products.get('/', permit(...ANY_PRODUCT), p.list);
 products.get('/:id', permit(...ANY_PRODUCT), p.get);
