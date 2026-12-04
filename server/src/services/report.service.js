@@ -130,7 +130,8 @@ async function salesByPeriod(ctx, keyFn) {
     const returns = (r.returns || 0) + counterAmt;
     return {
       period: k, billNos: s.firstBill ? (s.firstBill === s.lastBill ? s.firstBill : `${s.firstBill} – ${s.lastBill}`) : '',
-      cash: round2(s.cash || 0), // bills store the cash line already net of change upi: round2(s.upi || 0), card: round2(s.card || 0), other: round2(s.other || 0),
+      cash: round2(s.cash || 0), // bills store the cash line already net of change
+      upi: round2(s.upi || 0), card: round2(s.card || 0), other: round2(s.other || 0),
       bills: s.bills || 0, qty: s.qty || 0, gross: round2(s.gross || 0), discount: round2(s.discount || 0), taxable: round2(s.taxable || 0),
       // Sales = billed before any return; Returns = return-page + counter returns; Net = Sales − Returns
       tax: round2(s.tax || 0), total: round2((s.total || 0) + counterAmt), returnQty: (r.returnQty || 0) - (c.qty || 0), returns: round2(returns),
