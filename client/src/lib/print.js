@@ -81,7 +81,7 @@ const ddmmyyyy = (d) => {
 
 // shop name on one line, centred: long names get a smaller font so they never run into the logo
 const storeFs = (name, w, font) => {
-  const room = w === 58 ? 9 : 14; // characters that fit beside the logo at the full heading size
+  const room = w === 58 ? 8 : 12; // characters that fit beside the logo at the full heading size
   const n = String(name || '').length;
   return n > room ? `font-size:${Math.max(font + 1, Math.floor(((font + 7) * room) / n))}px;white-space:normal` : '';
 };
@@ -91,8 +91,8 @@ export function receiptHtml(inv, { width = '80', duplicate = false } = {}) {
   const w = width === '58' ? 58 : 80;
   const font = w === 58 ? 10.5 : 12;
   const t = sale.totals;
-  const noGst = sale.withGst === false; // billed "without GST": no GSTIN / GST details
-  const gstin = noGst ? '' : branch?.gstin || company?.gstin;
+  const noGst = sale.withGst === false; // billed "without GST": no GST split table
+  const gstin = branch?.gstin || company?.gstin; // shop GSTIN prints on every bill, with or without GST
   const mrpTotal = items.reduce((a, i) => a + (Number(i.mrp) || Number(i.rate) || 0) * i.qty, 0);
   const returned = items.filter((i) => i.qty < 0).reduce((a, i) => a + (Number(i.amount) || 0), 0); // minus value
   const received = sale.payments.reduce((a, p) => a + (Number(p.amount) || 0), 0) + (Number(sale.changeReturned) || 0);
@@ -115,12 +115,12 @@ export function receiptHtml(inv, { width = '80', duplicate = false } = {}) {
     .c { text-align: center; } .r { text-align: right; } .b { font-weight: 900; }
     table { width: 100%; border-collapse: collapse; } td, th { padding: 1px 2px; vertical-align: top; }
     /* logo sits on the left on its own; the text block is centred on the full bill width */
-    .head { position: relative; min-height: ${w === 58 ? 11 : 13}mm; padding: 0 ${w === 58 ? 11.5 : 13.5}mm; text-align: center; line-height: 1.2; }
-    .head img { position: absolute; left: 0; top: 0; width: ${w === 58 ? 11 : 13}mm; height: ${w === 58 ? 11 : 13}mm; object-fit: contain; filter: grayscale(1) contrast(1.4); }
-    .store { font-size: ${font + 7}px; font-weight: 900; letter-spacing: 0.5px; line-height: 1.1; white-space: nowrap; }
-    .tag { font-size: ${font - 1.5}px; font-style: italic; }
-    .addr { font-size: ${font - 2}px; font-weight: 700; }
-    .gstno { margin-top: 1px; white-space: nowrap; font-size: ${font - 1}px; font-weight: 900; letter-spacing: 0.3px; }
+    .head { position: relative; min-height: ${w === 58 ? 14 : 17}mm; padding: 0.5mm ${w === 58 ? 14.5 : 17.5}mm 1mm; text-align: center; line-height: 1.4; }
+    .head img { position: absolute; left: 0; top: 0; width: ${w === 58 ? 14 : 17}mm; height: ${w === 58 ? 14 : 17}mm; object-fit: contain; filter: grayscale(1) contrast(1.4); }
+    .store { font-size: ${font + 7}px; font-weight: 900; letter-spacing: 0.5px; line-height: 1.15; white-space: nowrap; margin-bottom: 2px; }
+    .tag { font-size: ${font - 1.5}px; font-style: italic; margin-bottom: 2px; }
+    .addr { font-size: ${font - 2}px; font-weight: 700; margin-top: 1px; }
+    .gstno { margin-top: 2px; white-space: nowrap; font-size: ${font - 1}px; font-weight: 900; letter-spacing: 0.3px; }
     .title { margin: 3px 0 2px; font-size: ${font + 3}px; font-weight: 900; letter-spacing: 1px; text-align: center; }
     .dup { border: 1.5px solid #000; padding: 0 4px; display: inline-block; font-size: ${font - 1}px; }
     .box { border: 1.5px solid #000; }
@@ -215,7 +215,7 @@ export function a4InvoiceHtml(inv, { duplicate = false } = {}) {
         ${logo ? `<div class="b" style="font-size:16px">${esc(branchTitle(branch, company))}</div>` : ''}
         <div class="muted">${esc(branchAddress(branch))}</div>
         <div class="muted">Phone: ${esc(branchPhone(branch))} ${company?.email ? `· ${esc(company.email)}` : ''}</div>
-        ${sale.withGst === false ? '' : `<div><b>GSTIN:</b> ${esc(branch?.gstin || company?.gstin || '-')}</div>`}
+        ${branch?.gstin || company?.gstin ? `<div><b>GSTIN:</b> ${esc(branch?.gstin || company?.gstin)}</div>` : ''}
       </div>
       <div class="r">
         <div class="title">${sale.withGst === false ? 'INVOICE' : esc(settings?.invoice?.title || 'TAX INVOICE')}</div>
