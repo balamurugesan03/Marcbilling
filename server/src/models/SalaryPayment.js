@@ -1,7 +1,7 @@
 const { Schema, model } = require('mongoose');
 
 // One month's salary paid to one employee (the salary slip).
-// gross = monthlySalary - leaveCut + allowances; net paid = gross - otherDeductions - advanceDeduction
+// gross = monthlySalary - leaveCut + allowances + bonus; net paid = gross - otherDeductions - advanceDeduction
 const salarySchema = new Schema({
   companyId: { type: Schema.Types.ObjectId, ref: 'Company', required: true },
   branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
@@ -14,9 +14,12 @@ const salarySchema = new Schema({
   monthlySalary: { type: Number, required: true },
   workingDays: { type: Number, required: true },
   presentDays: Number,
-  leaveDays: { type: Number, default: 0 }, // unpaid leave
+  fullDayLeaves: { type: Number, default: 0 },
+  halfDayLeaves: { type: Number, default: 0 },
+  leaveDays: { type: Number, default: 0 }, // unpaid leave = full + half × 0.5
   leaveCut: { type: Number, default: 0 },
   allowances: { type: Number, default: 0 },
+  bonus: { type: Number, default: 0 },
   otherDeductions: { type: Number, default: 0 },
   advanceDeduction: { type: Number, default: 0 },
   gross: Number,

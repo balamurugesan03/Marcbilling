@@ -105,9 +105,9 @@ async function cancelAdvance(req, id) {
 }
 
 /* ---------- salary ---------- */
-function compute({ monthlySalary, workingDays, leaveDays = 0, allowances = 0, otherDeductions = 0, advanceDeduction = 0 }) {
+function compute({ monthlySalary, workingDays, leaveDays = 0, allowances = 0, bonus = 0, otherDeductions = 0, advanceDeduction = 0 }) {
   const leaveCut = workingDays > 0 ? round2((monthlySalary / workingDays) * leaveDays) : 0;
-  const gross = round2(monthlySalary - leaveCut + allowances);
+  const gross = round2(monthlySalary - leaveCut + allowances + bonus);
   const net = round2(gross - otherDeductions - advanceDeduction);
   return { leaveCut, gross, net };
 }
@@ -124,10 +124,13 @@ async function month(req) {
   const rows = emps.map((e) => {
     const s = sm.get(String(e._id));
     if (s) return { employeeId: e._id, name: e.name, code: e.code, designation: e.designation, paid: true, slip: s, advanceBalance: bal.get(String(e._id)) || 0 };
+    // advance due is recovered from this month's salary by default (up to the salary)
+    const advanceBalance = bal.get(String(e._id)) || 0;
+    const advanceDeduction = round2(Math.max(0, Math.min(advanceBalance, e.monthlySalary)));
     return {
-      employeeId: e._id, name: e.name, code: e.code, designation: e.designation, paid: false, advanceBalance: bal.get(String(e._id)) || 0,
-      monthlySalary: e.monthlySalary, workingDays: wd, leaveDays: 0, allowances: 0, otherDeductions: 0, advanceDeduction: 0,
-      ...compute({ monthlySalary: e.monthlySalary, workingDays: wd }),
+      employeeId: e._id, name: e.name, code: e.code, designation: e.designation, paid: false, advanceBalance,
+      monthlySalary: e.monthlySalary, workingDays: wd, leaveDays: 0, fullDayLeaves: 0, halfDayLeaves: 0, allowances: 0, bonus: 0, otherDeductions: 0, advanceDeduction,
+      ...compute({ monthlySalary: e.monthlySalary, workingDays: wd, advanceDeduction }),
     };
   });
   // slips of employees made inactive later still show
@@ -149,22 +152,28 @@ async function pay(req, data) {
   if (await M.SalaryPayment.exists({ companyId: req.companyId, employeeId: e._id, month: m, status: 'active' })) throw ApiError.conflict(`${e.name}'s salary for ${m} is already paid`);
   const n = (v) => round2(Number(v) || 0);
   const workingDays = Number(data.workingDays) || daysIn(m);
-  const leaveDays = n(data.leaveDays);
+  // leave comes as full days + half days; older clients may still send leaveDays alone
+  const split = data.fullDayLeaves !== undefined || data.halfDayLeaves !== undefined;
+  const fullDayLeaves = split ? n(data.fullDayLeaves) : n(data.leaveDays);
+  const halfDayLeaves = split ? n(data.halfDayLeaves) : 0;
+  if (fullDayLeaves < 0 || halfDayLeaves < 0 || !Number.isInteger(halfDayLeaves)) throw ApiError.badRequest('Enter leave days correctly');
+  const leaveDays = round2(fullDayLeaves + halfDayLeaves * 0.5);
   if (workingDays < 1 || workingDays > 31) throw ApiError.badRequest('Working days must be 1 to 31');
-  if (leaveDays < 0 || leaveDays > workingDays) throw ApiError.badRequest('Leave days cannot be more than working days');
+  if (leaveDays > workingDays) throw ApiError.badRequest('Leave days cannot be more than working days');
   const allowances = n(data.allowances);
+  const bonus = n(data.bonus);
   const otherDeductions = n(data.otherDeductions);
   const advanceDeduction = n(data.advanceDeduction);
-  if ([allowances, otherDeductions, advanceDeduction].some((x) => x < 0)) throw ApiError.badRequest('Amounts cannot be negative');
+  if ([allowances, bonus, otherDeductions, advanceDeduction].some((x) => x < 0)) throw ApiError.badRequest('Amounts cannot be negative');
   const bal = (await advanceBalances(req, [e._id])).get(String(e._id)) || 0;
   if (advanceDeduction > bal + 0.001) throw ApiError.badRequest(`Advance balance is only ₹${bal}`);
   const monthlySalary = data.monthlySalary !== undefined ? n(data.monthlySalary) : e.monthlySalary;
-  const c = compute({ monthlySalary, workingDays, leaveDays, allowances, otherDeductions, advanceDeduction });
+  const c = compute({ monthlySalary, workingDays, leaveDays, allowances, bonus, otherDeductions, advanceDeduction });
   if (c.net < 0) throw ApiError.badRequest('Deductions are more than the salary');
   const slipNo = await settingsService.nextNumber(req.companyId, 'salary', { branchId: req.branchId });
   const doc = await M.SalaryPayment.create({
     companyId: req.companyId, branchId: req.branchId, slipNo, employeeId: e._id, employeeName: e.name, employeeCode: e.code, designation: e.designation,
-    month: m, monthlySalary, workingDays, presentDays: round2(workingDays - leaveDays), leaveDays, allowances, otherDeductions, advanceDeduction, ...c,
+    month: m, monthlySalary, workingDays, presentDays: round2(workingDays - leaveDays), fullDayLeaves, halfDayLeaves, leaveDays, allowances, bonus, otherDeductions, advanceDeduction, ...c,
     paymentMode: MODES.includes(data.paymentMode) ? data.paymentMode : 'cash', paidOn: data.paidOn ? new Date(data.paidOn) : new Date(),
     notes: data.notes, createdBy: req.user._id, createdByName: req.user.name,
   });
@@ -190,7 +199,7 @@ async function register(req) {
   if (q.fromMonth || q.toMonth) filter.month = { ...(q.fromMonth ? { $gte: q.fromMonth } : {}), ...(q.toMonth ? { $lte: q.toMonth } : {}) };
   if (q.employeeId) filter.employeeId = q.employeeId;
   const rows = await M.SalaryPayment.find(filter).sort({ month: -1, employeeName: 1 }).lean();
-  const keys = ['monthlySalary', 'leaveDays', 'leaveCut', 'allowances', 'gross', 'otherDeductions', 'advanceDeduction', 'net'];
+  const keys = ['monthlySalary', 'leaveDays', 'leaveCut', 'allowances', 'bonus', 'gross', 'otherDeductions', 'advanceDeduction', 'net'];
   const totals = Object.fromEntries(keys.map((k) => [k, round2(rows.reduce((a, r) => a + (r[k] || 0), 0))]));
   return { rows, totals };
 }

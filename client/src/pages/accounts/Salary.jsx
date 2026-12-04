@@ -19,9 +19,15 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const calc = (f) => {
   const wd = Number(f.workingDays) || 0;
-  const leaveCut = wd > 0 ? r2((Number(f.monthlySalary) / wd) * (Number(f.leaveDays) || 0)) : 0;
-  const gross = r2(Number(f.monthlySalary) - leaveCut + (Number(f.allowances) || 0));
-  return { leaveCut, gross, net: r2(gross - (Number(f.otherDeductions) || 0) - (Number(f.advanceDeduction) || 0)) };
+  const leaveDays = r2((Number(f.fullDayLeaves) || 0) + (Number(f.halfDayLeaves) || 0) * 0.5);
+  const leaveCut = wd > 0 ? r2((Number(f.monthlySalary) / wd) * leaveDays) : 0;
+  const gross = r2(Number(f.monthlySalary) - leaveCut + (Number(f.allowances) || 0) + (Number(f.bonus) || 0));
+  return { leaveDays, leaveCut, gross, net: r2(gross - (Number(f.otherDeductions) || 0) - (Number(f.advanceDeduction) || 0)) };
+};
+// "2 full + 1 half" (older slips only have leaveDays)
+const leaveText = (s) => {
+  if (!s.fullDayLeaves && !s.halfDayLeaves) return s.leaveDays ? `${s.leaveDays} day${s.leaveDays === 1 ? '' : 's'}` : '';
+  return [s.fullDayLeaves && `${s.fullDayLeaves} full`, s.halfDayLeaves && `${s.halfDayLeaves} half`].filter(Boolean).join(' + ');
 };
 
 function usePrintCtx() {
@@ -49,11 +55,11 @@ export async function printSlip(id) {
       <div class="meta">
         <div><b>Employee:</b> ${esc(s.employeeName)} (${esc(s.employeeCode || e?.code || '')})</div><div><b>Slip No:</b> ${esc(s.slipNo)}</div>
         <div><b>Designation:</b> ${esc(s.designation || e?.designation || '-')}</div><div><b>Paid on:</b> ${esc(fdate(s.paidOn))} · ${esc(MODES.find((m) => m.value === s.paymentMode)?.label)}</div>
-        <div><b>Working days:</b> ${s.workingDays} · <b>Present:</b> ${s.presentDays ?? s.workingDays - s.leaveDays} · <b>Leave (unpaid):</b> ${s.leaveDays}</div><div>${e?.bankDetails ? `<b>Bank:</b> ${esc(e.bankDetails)}` : ''}</div>
+        <div><b>Working days:</b> ${s.workingDays} · <b>Present:</b> ${s.presentDays ?? s.workingDays - s.leaveDays} · <b>Leave (unpaid):</b> ${esc(leaveText(s) || '0')}</div><div>${e?.bankDetails ? `<b>Bank:</b> ${esc(e.bankDetails)}` : ''}</div>
       </div>
       <div class="cols">
-        <table><tr><th>Earnings</th><th class="r">₹</th></tr>${row('Monthly salary', inr(s.monthlySalary))}${row('Allowances / bonus / OT', inr(s.allowances))}${row('Gross earnings', inr(r2(s.monthlySalary + s.allowances)))}</table>
-        <table><tr><th>Deductions</th><th class="r">₹</th></tr>${row(`Leave cut (${s.leaveDays} day${s.leaveDays === 1 ? '' : 's'})`, inr(s.leaveCut))}${row('Advance recovered', inr(s.advanceDeduction))}${row('Other deductions', inr(s.otherDeductions))}${row('Total deductions', inr(r2(s.leaveCut + s.advanceDeduction + s.otherDeductions)))}</table>
+        <table><tr><th>Earnings</th><th class="r">₹</th></tr>${row('Monthly salary', inr(s.monthlySalary))}${row('Allowances / OT', inr(s.allowances))}${s.bonus ? row('Bonus', inr(s.bonus)) : ''}${row('Gross earnings', inr(r2(s.monthlySalary + s.allowances + (s.bonus || 0))))}</table>
+        <table><tr><th>Deductions</th><th class="r">₹</th></tr>${row(`Leave cut (${leaveText(s) || '0 days'})`, inr(s.leaveCut))}${row('Advance recovered', inr(s.advanceDeduction))}${row('Other deductions', inr(s.otherDeductions))}${row('Total deductions', inr(r2(s.leaveCut + s.advanceDeduction + s.otherDeductions)))}</table>
       </div>
       <div class="net"><span>NET SALARY PAID</span><span>${esc(inr(s.net))}</span></div>
       <div style="margin-top:6px">Advance balance still due: <b>${esc(inr(advanceBalance))}</b>${s.notes ? ` · ${esc(s.notes)}` : ''}</div>
@@ -101,16 +107,18 @@ function MonthSheet() {
       {loading && !data ? <Loading /> : !data?.rows.length ? <Empty title="No employees" hint="Add employees in the Employees tab" /> : (
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>Employee</th><th className="num">Salary</th><th className="num">Days</th><th className="num">Leave</th><th className="num">Leave cut</th><th className="num">Allow.</th><th className="num">Advance ded.</th><th className="num">Other ded.</th><th className="num">Net</th><th className="num">Adv. balance</th><th /></tr></thead>
+            <thead><tr><th>Employee</th><th className="num">Salary</th><th className="num">Days</th><th className="num">Leave</th><th className="num">Leave cut</th><th className="num">Allow. / Bonus</th><th className="num">Other ded.</th><th className="num bg-amber-100 dark:bg-amber-500/20">Balance advance</th><th className="num bg-emerald-100 dark:bg-emerald-500/20">Salary to pay</th><th /></tr></thead>
             <tbody>
               {data.rows.map((r) => {
                 const s = r.slip || r;
+                const extra = (s.allowances || 0) + (s.bonus || 0);
                 return (
                   <tr key={String(r.employeeId)} className={clsx(r.paid && 'bg-emerald-50/50 dark:bg-emerald-500/5')}>
                     <td><div className="font-medium">{r.name}</div><div className="text-xs text-ink-500">{r.code}{r.designation ? ` · ${r.designation}` : ''}</div></td>
-                    <td className="num">{inr(s.monthlySalary)}</td><td className="num">{s.workingDays}</td><td className="num">{s.leaveDays || ''}</td><td className="num">{s.leaveCut ? inr(s.leaveCut) : ''}</td>
-                    <td className="num">{s.allowances ? inr(s.allowances) : ''}</td><td className="num">{s.advanceDeduction ? inr(s.advanceDeduction) : ''}</td><td className="num">{s.otherDeductions ? inr(s.otherDeductions) : ''}</td>
-                    <td className="num font-bold">{inr(s.net)}</td><td className="num text-xs">{r.advanceBalance ? inr(r.advanceBalance) : ''}</td>
+                    <td className="num">{inr(s.monthlySalary)}</td><td className="num">{s.workingDays}</td><td className="num text-xs">{leaveText(s)}</td><td className="num">{s.leaveCut ? inr(s.leaveCut) : ''}</td>
+                    <td className="num">{extra ? inr(extra) : ''}</td><td className="num">{s.otherDeductions ? inr(s.otherDeductions) : ''}</td>
+                    <td className="num bg-amber-50 font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{r.advanceBalance ? inr(r.advanceBalance) : '-'}</td>
+                    <td className="num bg-emerald-50 dark:bg-emerald-500/10"><div className="text-base font-bold text-emerald-700 dark:text-emerald-300">{inr(s.net)}</div>{s.advanceDeduction ? <div className="text-[11px] text-ink-500">after {inr(s.advanceDeduction)} advance</div> : null}</td>
                     <td className="whitespace-nowrap text-right">
                       {r.paid ? (<>
                         <span className="badge-green mr-1">Paid {fdate(r.slip.paidOn)}</span>
@@ -131,14 +139,23 @@ function MonthSheet() {
 }
 
 function PayForm({ row, month, onClose, onSaved }) {
-  const [f, setF] = useState({ monthlySalary: row.monthlySalary, workingDays: row.workingDays, leaveDays: 0, allowances: '', otherDeductions: '', advanceDeduction: '', paymentMode: 'cash', paidOn: isoDate(), notes: '' });
+  const bal = Number(row.advanceBalance) || 0;
+  const [f, setF] = useState({ monthlySalary: row.monthlySalary, workingDays: row.workingDays, fullDayLeaves: '', halfDayLeaves: '', allowances: '', bonus: '', otherDeductions: '', advanceDeduction: bal ? String(Math.min(bal, Number(row.monthlySalary) || 0)) : '', paymentMode: 'cash', paidOn: isoDate(), notes: '' });
+  const [advTouched, setAdvTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const c = calc(f);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // until the user types their own advance recovery, keep it = full balance (capped so net does not go below 0)
+  useEffect(() => {
+    if (advTouched || !bal) return;
+    const room = Math.max(0, r2(c.gross - (Number(f.otherDeductions) || 0)));
+    const auto = String(r2(Math.min(bal, room)));
+    if (auto !== String(f.advanceDeduction)) setF((x) => ({ ...x, advanceDeduction: auto }));
+  }, [c.gross, f.otherDeductions, advTouched, bal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (k) => (e) => { if (k === 'advanceDeduction') setAdvTouched(true); setF({ ...f, [k]: e.target.value }); };
   const save = async () => {
     setBusy(true);
     try {
-      const doc = await post('/salary/pay', { ...f, employeeId: row.employeeId, month });
+      const doc = await post('/salary/pay', { ...f, leaveDays: c.leaveDays, employeeId: row.employeeId, month });
       toast.success(`Salary paid · ${doc.slipNo}`);
       onSaved(doc);
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
@@ -149,18 +166,21 @@ function PayForm({ row, month, onClose, onSaved }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <Input label="Monthly salary" type="number" value={f.monthlySalary} onChange={set('monthlySalary')} />
         <Input label="Working days in month" type="number" value={f.workingDays} onChange={set('workingDays')} />
-        <Input label="Leave days (unpaid)" type="number" step="0.5" value={f.leaveDays} onChange={set('leaveDays')} />
-        <Input label="Allowance / bonus / OT" type="number" value={f.allowances} onChange={set('allowances')} />
-        <Input label={`Advance recovery (bal ${inr(row.advanceBalance)})`} type="number" value={f.advanceDeduction} onChange={set('advanceDeduction')} />
+        <Input label="Full day leave" type="number" min="0" step="1" value={f.fullDayLeaves} onChange={set('fullDayLeaves')} placeholder="0" />
+        <Input label="Half day leave" type="number" min="0" step="1" value={f.halfDayLeaves} onChange={set('halfDayLeaves')} placeholder="0" />
+        <Input label="Bonus" type="number" min="0" value={f.bonus} onChange={set('bonus')} placeholder="0" />
+        <Input label="Allowance / OT" type="number" value={f.allowances} onChange={set('allowances')} />
+        <Input label={`Advance recovery (bal ${inr(bal)})`} type="number" value={f.advanceDeduction} onChange={set('advanceDeduction')} className={bal ? 'rounded-lg bg-amber-50 p-1 dark:bg-amber-500/10' : ''} />
         <Input label="Other deductions" type="number" value={f.otherDeductions} onChange={set('otherDeductions')} />
         <Select label="Paid by" value={f.paymentMode} onChange={set('paymentMode')} options={MODES} />
         <Input label="Paid on" type="date" value={f.paidOn} onChange={set('paidOn')} />
         <Input label="Notes" value={f.notes} onChange={set('notes')} />
       </div>
-      <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg bg-ink-50 p-3 text-sm dark:bg-ink-800">
+      <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg bg-ink-50 p-3 text-sm sm:grid-cols-4 dark:bg-ink-800">
         <div>Per day: <b>{inr(Number(f.workingDays) ? Number(f.monthlySalary) / Number(f.workingDays) : 0)}</b></div>
-        <div>Leave cut: <b className="text-rose-600">{inr(c.leaveCut)}</b></div>
+        <div>Leave cut ({c.leaveDays} day{c.leaveDays === 1 ? '' : 's'}): <b className="text-rose-600">{inr(c.leaveCut)}</b></div>
         <div>Gross: <b>{inr(c.gross)}</b></div>
+        <div>Advance left after this: <b className="text-amber-700">{inr(Math.max(0, r2(bal - (Number(f.advanceDeduction) || 0))))}</b></div>
       </div>
     </Modal>
   );
@@ -289,7 +309,7 @@ function Register() {
   useEffect(() => { setLoading(true); get('/salary/register', { fromMonth, toMonth }).then(setData).catch((e) => toast.error(errMsg(e))).finally(() => setLoading(false)); }, [fromMonth, toMonth, branchId]);
   const cols = useMemo(() => [
     ['month', 'Month'], ['slipNo', 'Slip'], ['employeeName', 'Employee'], ['monthlySalary', 'Salary', 1], ['leaveDays', 'Leave', 2], ['leaveCut', 'Leave cut', 1],
-    ['allowances', 'Allow.', 1], ['gross', 'Gross', 1], ['advanceDeduction', 'Adv. ded.', 1], ['otherDeductions', 'Other ded.', 1], ['net', 'Net paid', 1],
+    ['allowances', 'Allow.', 1], ['bonus', 'Bonus', 1], ['gross', 'Gross', 1], ['advanceDeduction', 'Adv. ded.', 1], ['otherDeductions', 'Other ded.', 1], ['net', 'Net paid', 1],
   ], []);
   const fmt = (k, v, t) => (t === 1 ? inr(v) : t === 2 ? (v || '') : k === 'month' ? monthName(v) : v);
   const print = () => data && printHtml(simpleDocHtml({
