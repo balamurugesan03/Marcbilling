@@ -77,6 +77,10 @@ const settingsSchema = new Schema({
   cash: {
     requireSessionForBilling: { type: Boolean, default: false },
   },
+  accounts: {
+    // per branch: which bank ledger GPay / card / bank-transfer money goes to. { [branchId]: { upi, card, bank } }, default 'sys:bank'
+    modeLedgers: { type: Schema.Types.Mixed, default: {} },
+  },
   numberSeries: {
     invoice: { type: seriesSchema, default: () => ({ pattern: 'INV-{YYYY}-{SEQ:6}', scope: 'company', reset: 'yearly' }) },
     invoiceNoGst: { type: seriesSchema, default: () => ({ pattern: 'NG-{YYYY}-{SEQ:6}', scope: 'company', reset: 'yearly' }) }, // bills made "without GST"

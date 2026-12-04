@@ -41,6 +41,8 @@ const TrialBalance = book('TrialBalance');
 const ProfitLossAc = book('ProfitLossAc');
 const BalanceSheet = book('BalanceSheet');
 const Outstanding = book('Outstanding');
+const CashBook = book('CashBook');
+const AccountsCheck = book('AccountsCheck');
 const Company = lazy(() => import('./pages/admin/Company'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const Roles = lazy(() => import('./pages/admin/Roles'));
@@ -111,6 +113,8 @@ export default function App() {
           {r('/accounts/payments', <Payments />, ['payment.view', 'payment.create'])}
           {r('/accounts/expenses', <Expenses />, ['expense.view'])}
           {r('/accounts/chart', <ChartOfAccounts />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/cash-book', <CashBook />, ['ledger.view', 'ledger.edit'])}
+          {r('/accounts/check', <AccountsCheck />, ['ledger.view', 'ledger.edit'])}
           {r('/accounts/vouchers', <Vouchers />, ['ledger.view', 'ledger.edit'])}
           {r('/accounts/ledger', <LedgerStatement />, ['ledger.view', 'ledger.edit'])}
           {r('/accounts/day-book', <DayBook />, ['ledger.view', 'ledger.edit'])}

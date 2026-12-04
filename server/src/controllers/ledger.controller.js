@@ -23,6 +23,10 @@ module.exports = {
     vouchers: h((req) => ledger.listVouchers(req)),
     createVoucher: h((req) => ledger.createVoucher(req, req.body), 201),
     cancelVoucher: h((req) => ledger.cancelVoucher(req, req.params.id, req.body?.reason)),
+    moneyBook: h((req) => ledger.moneyBook(req, req.query)),
+    modeLedgers: h((req) => ledger.getModeLedgers(req)),
+    setModeLedgers: h((req) => ledger.setModeLedgers(req, req.body || {})),
+    check: h((req) => ledger.accountsCheck(req)),
   },
   salary: {
     employees: h((req) => salary.listEmployees(req)),

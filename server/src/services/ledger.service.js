@@ -21,9 +21,23 @@ const txScope = (req) => (req.branchId ? { branchId: req.branchId } : {});
 const custKey = (id) => (id ? `cust:${id}` : 'cust:walkin');
 const parseDate = (d, end = false) => (d ? (end ? endOfDay(d) : startOfDay(d)) : null);
 
+/**
+ * Which ledger a payment mode posts to: cash -> Cash in Hand; GPay / card / bank transfer -> the bank ledger chosen
+ * for that branch (Chart of Accounts -> Payment modes), else the common Bank Account.
+ */
+async function moneyLedgerFn(req) {
+  const map = (await settingsService.get(req.companyId)).accounts?.modeLedgers || {};
+  return (mode, branchId) => (mode === 'cash' ? 'sys:cash' : map[String(branchId)]?.[mode] || MONEY_LEDGER(mode));
+}
+const usedForModes = async (companyId, key) => {
+  const map = (await settingsService.get(companyId)).accounts?.modeLedgers || {};
+  return Object.values(map).some((m) => Object.values(m || {}).includes(key));
+};
+
 /** All accounting lines dated up to `to` (signed amount: + Debit, - Credit). */
 async function collectLines(req, to = new Date()) {
   const base = { companyId: req.companyId, ...txScope(req) };
+  const money = await moneyLedgerFn(req);
   const out = [];
   const add = (v, key, amount) => {
     const a = round2(amount);
@@ -69,11 +83,11 @@ async function collectLines(req, to = new Date()) {
 
   // every cash / bank movement
   for await (const p of M.Payment.find({ ...base, date: { $lte: to } })
-    .select('date paymentNo type direction mode amount partyType partyId partyName refNo').lean().cursor()) {
+    .select('date branchId paymentNo type direction mode amount partyType partyId partyName refNo').lean().cursor()) {
     const v = { date: p.date, vid: `P${p._id}`, type: PAY_LABEL[p.type] || 'Payment', no: p.paymentNo, narration: `${PAY_LABEL[p.type] || p.type} ${p.refNo || ''}${p.partyName ? ` · ${p.partyName}` : ''}`.trim() };
     const party = p.type.startsWith('supplier') ? `supp:${p.partyId}` : custKey(p.partyType === 'customer' ? p.partyId : null);
     const sign = p.direction === 'in' ? 1 : -1;
-    add(v, MONEY_LEDGER(p.mode), sign * p.amount);
+    add(v, money(p.mode, p.branchId), sign * p.amount);
     add(v, party, -sign * p.amount);
   }
 
@@ -100,10 +114,10 @@ async function collectLines(req, to = new Date()) {
 
   // expenses: Dr expense head, Cr cash / bank
   for await (const e of M.Expense.find({ ...base, status: 'active', date: { $lte: to } })
-    .select('date expenseNo categoryId categoryName amount paymentMode paidTo notes').lean().cursor()) {
+    .select('date branchId expenseNo categoryId categoryName amount paymentMode paidTo notes').lean().cursor()) {
     const v = { date: e.date, vid: `E${e._id}`, type: 'Expense', no: e.expenseNo, narration: `${e.categoryName || 'Expense'}${e.paidTo ? ` · ${e.paidTo}` : ''}${e.notes ? ` · ${e.notes}` : ''}` };
     add(v, `exp:${e.categoryId}`, e.amount);
-    add(v, MONEY_LEDGER(e.paymentMode), -e.amount);
+    add(v, money(e.paymentMode, e.branchId), -e.amount);
   }
 
   // cash put into / taken out of the counter drawer
@@ -128,14 +142,14 @@ async function collectLines(req, to = new Date()) {
     const v = { date: s.paidOn, vid: `W${s._id}`, type: 'Salary', no: s.slipNo, narration: `Salary ${s.month} · ${s.employeeName}` };
     add(v, 'sys:salary', (s.gross || 0) - (s.otherDeductions || 0));
     add(v, `emp:${s.employeeId}`, -(s.advanceDeduction || 0));
-    add(v, MONEY_LEDGER(s.paymentMode), -(s.net || 0));
+    add(v, money(s.paymentMode, s.branchId), -(s.net || 0));
   }
 
   // employee advances: Dr employee, Cr cash / bank
   for await (const a of M.EmployeeAdvance.find({ ...base, status: 'active', date: { $lte: to } }).lean().cursor()) {
     const v = { date: a.date, vid: `A${a._id}`, type: 'Advance', no: a.advanceNo, narration: `Advance · ${a.employeeName}${a.notes ? ` · ${a.notes}` : ''}` };
     add(v, `emp:${a.employeeId}`, a.amount);
-    add(v, MONEY_LEDGER(a.paymentMode), -a.amount);
+    add(v, money(a.paymentMode, a.branchId), -a.amount);
   }
 
   // opening balances (ledgers, suppliers) and opening stock entered on products, balanced against "Opening Balance Difference"
@@ -449,6 +463,9 @@ async function updateAccount(req, key, data) {
   const filter = own ? { companyId: req.companyId, key } : { companyId: req.companyId, branchId: req.branchId || null, key };
   const set = {};
   if (data.opening !== undefined) set.opening = round2(Number(data.opening) || 0);
+  if (own && ((data.group && data.group !== 'bank_accounts') || data.active === false) && await usedForModes(req.companyId, key)) {
+    throw ApiError.badRequest('GPay / card / bank money goes to this ledger; change Payment modes in Chart of Accounts first');
+  }
   if (own) {
     if (data.name) set.name = String(data.name).trim();
     if (data.group) { if (!GROUPS[data.group]) throw ApiError.badRequest('Invalid group'); set.group = data.group; }
@@ -470,6 +487,7 @@ async function deleteAccount(req, key) {
   const acc = await M.Account.findOne({ companyId: req.companyId, key, custom: true });
   if (!acc) throw ApiError.notFound('Ledger not found');
   if (acc.opening) throw ApiError.badRequest('Set its opening balance to 0 first');
+  if (await usedForModes(req.companyId, key)) throw ApiError.badRequest('GPay / card / bank money goes to this ledger; change Payment modes in Chart of Accounts first');
   if (await M.Voucher.exists({ companyId: req.companyId, status: 'active', 'lines.key': key })) throw ApiError.badRequest('Ledger has entries; make it inactive instead');
   await acc.deleteOne();
   await audit.log(req, { action: 'ledger.delete', entity: 'Account', entityId: acc._id, refNo: acc.name });
@@ -524,7 +542,192 @@ async function cancelVoucher(req, id, reason) {
   return v;
 }
 
+/* ---------- cash book / bank book ---------- */
+const MONEY_GROUPS = ['cash_in_hand', 'bank_accounts'];
+const dayOf = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+
+/**
+ * Cash book / bank book of one cash or bank ledger: opening, then day by day every receipt and payment with
+ * the day's opening and closing; a summary by kind of entry; and the balance of every cash / bank ledger.
+ */
+async function moneyBook(req, { key = 'sys:cash', from, to } = {}) {
+  const f = parseDate(from) || startOfDay(new Date());
+  const t = parseDate(to, true) || endOfDay(new Date());
+  const lines = await collectLines(req, t);
+  const byV = new Map();
+  const bal = new Map();
+  lines.forEach((l) => {
+    const a = byV.get(l.vid) || [];
+    a.push(l);
+    byV.set(l.vid, a);
+    bal.set(l.key, (bal.get(l.key) || 0) + l.amount);
+  });
+  const info = await ledgerInfo(req, [...new Set([key, 'sys:cash', 'sys:bank', ...bal.keys()])]);
+  // own bank / cash ledgers are listed even before their first entry
+  const own = await M.Account.find({ companyId: req.companyId, ...ownScope(req), custom: true, active: true, group: { $in: MONEY_GROUPS } }).select('key name group').lean();
+  own.forEach((a) => { if (!bal.has(a.key)) info.set(a.key, { name: a.name, group: a.group }); });
+  if (!MONEY_GROUPS.includes(info.get(key)?.group)) throw ApiError.badRequest('Choose a cash or bank ledger');
+  const accounts = [...new Set(['sys:cash', 'sys:bank', ...own.map((a) => a.key), ...bal.keys()])]
+    .filter((k) => MONEY_GROUPS.includes(info.get(k)?.group))
+    .map((k) => ({ key: k, name: info.get(k).name, group: info.get(k).group, balance: round2(bal.get(k) || 0) }));
+
+  const mine = lines.filter((l) => l.key === key).sort((a, b) => new Date(a.date) - new Date(b.date));
+  let opening = 0;
+  const days = new Map();
+  const kinds = new Map();
+  for (const l of mine) {
+    if (new Date(l.date) < f) { opening += l.amount; continue; }
+    const k = dayOf(l.date);
+    const d = days.get(k) || { date: k, rows: [], receipts: 0, payments: 0 };
+    const against = [...new Set(byV.get(l.vid).filter((o) => o.key !== key && Math.sign(o.amount) !== Math.sign(l.amount)).map((o) => info.get(o.key)?.name))].join(', ');
+    const receipt = l.amount > 0 ? l.amount : 0;
+    const payment = l.amount < 0 ? -l.amount : 0;
+    d.rows.push({ at: l.date, type: l.type, no: l.no, narration: l.narration, against, receipt, payment });
+    d.receipts += receipt;
+    d.payments += payment;
+    days.set(k, d);
+    const kd = kinds.get(l.type) || { type: l.type, count: 0, receipt: 0, payment: 0 };
+    kd.count += 1;
+    kd.receipt += receipt;
+    kd.payment += payment;
+    kinds.set(l.type, kd);
+  }
+  let run = round2(opening);
+  const list = [...days.values()].map((d) => {
+    const o = run;
+    run = round2(run + d.receipts - d.payments);
+    return { ...d, opening: o, receipts: round2(d.receipts), payments: round2(d.payments), closing: run };
+  });
+  const summary = [...kinds.values()].map((x) => ({ ...x, receipt: round2(x.receipt), payment: round2(x.payment) })).sort((a, b) => (b.receipt + b.payment) - (a.receipt + a.payment));
+  return {
+    key, name: info.get(key).name, group: info.get(key).group, from: f, to: t, opening: round2(opening), days: list, summary,
+    totals: { receipts: round2(list.reduce((a, d) => a + d.receipts, 0)), payments: round2(list.reduce((a, d) => a + d.payments, 0)) },
+    closing: run, accounts,
+  };
+}
+
+/* ---------- payment mode -> bank ledger ---------- */
+const bankLedgers = (req) => M.Account.find({ companyId: req.companyId, ...ownScope(req), custom: true, active: true, group: 'bank_accounts' }).select('key name').sort({ name: 1 }).lean();
+
+async function getModeLedgers(req) {
+  const s = await settingsService.get(req.companyId);
+  const cur = (req.branchId && s.accounts?.modeLedgers?.[String(req.branchId)]) || {};
+  return {
+    branchSelected: Boolean(req.branchId),
+    modes: { upi: cur.upi || 'sys:bank', card: cur.card || 'sys:bank', bank: cur.bank || 'sys:bank' },
+    ledgers: [{ key: 'sys:bank', name: SYSTEM['sys:bank'].name }, ...(await bankLedgers(req))],
+  };
+}
+
+async function setModeLedgers(req, data) {
+  if (!req.branchId) throw ApiError.badRequest('Select a branch');
+  const allowed = new Set(['sys:bank', ...(await bankLedgers(req)).map((b) => b.key)]);
+  const val = {};
+  for (const m of ['upi', 'card', 'bank']) {
+    const k = data[m] || 'sys:bank';
+    if (!allowed.has(k)) throw ApiError.badRequest('Choose a ledger of the Bank Accounts group');
+    val[m] = k;
+  }
+  const before = (await settingsService.get(req.companyId)).accounts?.modeLedgers?.[String(req.branchId)];
+  await M.Settings.updateOne({ companyId: req.companyId }, { $set: { [`accounts.modeLedgers.${req.branchId}`]: val } }, { upsert: true });
+  settingsService.clearCache();
+  await audit.log(req, { action: 'ledger.mode_ledgers', entity: 'Settings', refNo: 'Payment modes', oldValue: before, newValue: val });
+  return getModeLedgers(req);
+}
+
+/* ---------- accounts check ---------- */
+/**
+ * Health check of the books: every entry balanced, trial balance tallied, customer / supplier / store-credit
+ * balances on their screens equal to the books, cash never below zero, nothing left in suspense.
+ */
+async function accountsCheck(req) {
+  const lines = await collectLines(req, endOfDay(new Date()));
+  const byV = new Map();
+  const bal = new Map();
+  lines.forEach((l) => {
+    const v = byV.get(l.vid) || { date: l.date, type: l.type, no: l.no, narration: l.narration, sum: 0 };
+    v.sum += l.amount;
+    byV.set(l.vid, v);
+    bal.set(l.key, (bal.get(l.key) || 0) + l.amount);
+  });
+  const info = await ledgerInfo(req, [...bal.keys()]);
+  const b = (k) => round2(bal.get(k) || 0);
+  const checks = [];
+  const add = (status, title, detail, items = []) => checks.push({ status, title, detail, items });
+
+  // 1. every entry: Debit = Credit
+  const unbalanced = [...byV.values()].filter((v) => Math.abs(v.sum) >= 0.01);
+  add(unbalanced.length ? 'error' : 'ok', 'Every entry has equal Debit and Credit',
+    unbalanced.length ? `${unbalanced.length} entries do not balance` : `${byV.size} entries checked`,
+    unbalanced.slice(0, 100).map((v) => ({ name: `${v.type} ${v.no}`, note: v.narration, date: v.date, a: round2(v.sum) })));
+
+  // 2. trial balance
+  const diff = round2(lines.reduce((a, l) => a + l.amount, 0));
+  add(Math.abs(diff) >= 0.01 ? 'error' : 'ok', 'Trial balance tallies (total Debit = total Credit)', Math.abs(diff) >= 0.01 ? `Difference ₹${diff}` : 'Tallied');
+
+  // 3. ledgers the books could not name
+  const unknown = [...bal.keys()].filter((k) => info.get(k)?.name === k && b(k));
+  add(unknown.length ? 'error' : 'ok', 'Every entry posts to a known ledger', unknown.length ? `${unknown.length} unknown ledgers (deleted customer / supplier / expense head?)` : 'All ledgers known',
+    unknown.map((k) => ({ name: k, a: b(k) })));
+
+  // 4-6. party balances (the screens keep a running balance company-wide, so compare across all branches only)
+  const branches = await M.Branch.countDocuments({ companyId: req.companyId });
+  if (req.branchId && branches > 1) {
+    add('skip', 'Customer, supplier and store-credit balances', 'Choose "All branches" to compare these with the books');
+  } else {
+    const custs = await M.Customer.find({ companyId: req.companyId }).select('name mobile outstanding storeCredit').lean();
+    const custMis = [];
+    const seen = new Set();
+    custs.forEach((c) => {
+      const k = `cust:${c._id}`;
+      seen.add(k);
+      const books = b(k);
+      const screen = round2(c.outstanding || 0);
+      if (Math.abs(books - screen) >= 1) custMis.push({ name: `${c.name}${c.mobile ? ` (${c.mobile})` : ''}`, books, screen, a: round2(books - screen) });
+    });
+    [...bal.keys()].filter((k) => k.startsWith('cust:') && k !== 'cust:walkin' && !seen.has(k) && Math.abs(b(k)) >= 1)
+      .forEach((k) => custMis.push({ name: info.get(k).name, books: b(k), screen: 0, a: b(k) }));
+    add(custMis.length ? 'warn' : 'ok', 'Customer outstanding = Sundry Debtors in books',
+      custMis.length ? `${custMis.length} customers differ (books vs customer screen)` : `${custs.length} customers checked`, custMis);
+
+    const sups = await M.Supplier.find({ companyId: req.companyId }).select('name balance').lean();
+    const supMis = sups.map((s) => ({ name: s.name, books: round2(-b(`supp:${s._id}`)), screen: round2(s.balance || 0) }))
+      .filter((s) => Math.abs(s.books - s.screen) >= 1).map((s) => ({ ...s, a: round2(s.books - s.screen) }));
+    add(supMis.length ? 'warn' : 'ok', 'Supplier balance = Sundry Creditors in books',
+      supMis.length ? `${supMis.length} suppliers differ (books vs supplier screen)` : `${sups.length} suppliers checked`, supMis);
+
+    const scScreen = round2(custs.reduce((a, c) => a + (c.storeCredit || 0), 0));
+    const scBooks = round2(-b('sys:store_credit'));
+    add(Math.abs(scBooks - scScreen) >= 1 ? 'warn' : 'ok', 'Store credit (credit notes) = Customer Store Credit ledger',
+      `Books ₹${scBooks} · customers ₹${scScreen}`);
+  }
+
+  // 7. walk-in customers should net to zero (they pay in full at the counter)
+  const walkin = b('cust:walkin');
+  add(Math.abs(walkin) >= 10 ? 'warn' : 'ok', 'Walk-in customers settled', Math.abs(walkin) >= 10
+    ? `₹${walkin} left on Walk-in / Cash Customers (bills or refunds without a customer that were not fully paid)` : 'Nothing pending');
+
+  // 8. cash never below zero
+  const cashDays = new Map();
+  lines.filter((l) => l.key === 'sys:cash').forEach((l) => { const k = dayOf(l.date); cashDays.set(k, (cashDays.get(k) || 0) + l.amount); });
+  let run = 0;
+  const negative = [];
+  [...cashDays.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).forEach(([d, amount]) => { run = round2(run + amount); if (run < -0.005) negative.push({ name: d, date: d, a: run }); });
+  add(negative.length ? 'warn' : 'ok', 'Cash in hand never below zero',
+    negative.length ? `On ${negative.length} days the cash book closed below zero: enter the opening cash (Chart of Accounts → Cash in Hand) or money the owner put in (Journal: Dr Cash, Cr Capital)` : 'Cash balance OK every day',
+    negative.slice(0, 60));
+
+  // 9. suspense ledgers
+  const susp = [['sys:opening_diff', 'Opening balances entered do not match each other; the difference waits in "Opening Balance Difference" (move it to Capital with a Journal once all openings are entered)'],
+    ['sys:counter_cash', 'Counter cash in / out kept in "Counter Cash In / Out": pass a Journal to the right ledger (expense, drawings, capital) if it was not just moved between the drawer and the safe']];
+  susp.forEach(([k, why]) => { if (Math.abs(b(k)) >= 1) add('info', info.get(k)?.name || SYSTEM[k].name, `₹${Math.abs(b(k))} ${b(k) > 0 ? 'Dr' : 'Cr'}. ${why}`); });
+
+  const count = (s) => checks.filter((c) => c.status === s).length;
+  return { checkedAt: new Date(), scope: req.branchId ? 'branch' : 'all', checks, summary: { ok: count('ok'), warn: count('warn'), error: count('error'), info: count('info') } };
+}
+
 module.exports = {
   collectLines, stockValue, trialBalance, ledger, dayBook, profitLoss, balanceSheet, receivables, payables,
   accountList, chart, createAccount, updateAccount, deleteAccount, createVoucher, listVouchers, cancelVoucher,
+  moneyBook, getModeLedgers, setModeLedgers, accountsCheck,
 };

@@ -79,14 +79,17 @@ export const NAV = [
   },
   {
     label: 'Books of Accounts', icon: BookOpen, children: [
-      { label: 'Chart of Accounts', to: '/accounts/chart', perm: ['ledger.view', 'ledger.edit'] },
-      { label: 'Journal / Contra', to: '/accounts/vouchers', perm: ['ledger.view', 'ledger.edit'] },
-      { label: 'Ledger', to: '/accounts/ledger', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Cash Book', to: '/accounts/cash-book?key=sys:cash', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Bank Book', to: '/accounts/cash-book?key=sys:bank', perm: ['ledger.view', 'ledger.edit'] },
       { label: 'Day Book', to: '/accounts/day-book', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Ledger', to: '/accounts/ledger', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Journal / Contra', to: '/accounts/vouchers', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Chart of Accounts', to: '/accounts/chart', perm: ['ledger.view', 'ledger.edit'] },
       { label: 'Trial Balance', to: '/accounts/trial-balance', perm: ['ledger.view', 'ledger.edit'] },
       { label: 'Profit & Loss A/c', to: '/accounts/profit-loss', perm: ['ledger.view', 'ledger.edit'] },
       { label: 'Balance Sheet', to: '/accounts/balance-sheet', perm: ['ledger.view', 'ledger.edit'] },
       { label: 'Outstanding', to: '/accounts/outstanding', perm: ['ledger.view', 'ledger.edit'] },
+      { label: 'Accounts Check', to: '/accounts/check', perm: ['ledger.view', 'ledger.edit'] },
     ],
   },
   {

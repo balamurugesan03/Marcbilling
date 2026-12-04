@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
-import { BookOpen, Plus, Printer, RefreshCw, Trash2, Ban, Scale, FileSpreadsheet, Landmark, CalendarDays, Clock, ListTree } from 'lucide-react';
+import { BookOpen, Plus, Printer, RefreshCw, Trash2, Ban, Scale, FileSpreadsheet, Landmark, CalendarDays, Clock, ListTree, Wallet, ShieldCheck, CheckCircle2, AlertTriangle, XCircle, Info, ChevronDown, ChevronRight } from 'lucide-react';
 import dayjs from 'dayjs';
 import { get, post, put, del, errMsg } from '../../lib/api';
 import { useAuth } from '../../store/auth';
@@ -60,6 +60,7 @@ export function ChartOfAccounts() {
     <div>
       <PageHeader icon={ListTree} title="Chart of Accounts" subtitle="All ledgers with today's balance. Bills, purchases, payments, expenses and salary post here automatically"
         actions={can('ledger.edit') && <button type="button" className="btn-primary" onClick={() => setEdit({ new: true, group: 'indirect_expenses', opening: 0 })}><Plus className="h-4 w-4" /> New ledger</button>} />
+      <ModeLedgers />
       <div className="card">
         <div className="flex items-center gap-2 border-b border-ink-100 p-3 dark:border-ink-800"><SearchBox value={search} onChange={setSearch} className="w-64" /><div className="flex-1" /><RefreshBtn onClick={reload} loading={loading} /></div>
         {loading && !data ? <Loading /> : (
@@ -85,6 +86,36 @@ export function ChartOfAccounts() {
         )}
       </div>
       {edit && <LedgerForm doc={edit} groups={data?.groups || []} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+    </div>
+  );
+}
+
+/* which bank ledger GPay / card / bank-transfer money goes to (this branch) */
+function ModeLedgers() {
+  const can = useAuth((s) => s.can);
+  const { data, reload } = useLoad('/ledger/mode-ledgers', {});
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (data) setF(data.modes); }, [data]);
+  if (!data || !f) return null;
+  const opts = data.ledgers.map((l) => ({ value: l.key, label: l.name }));
+  const changed = ['upi', 'card', 'bank'].some((m) => f[m] !== data.modes[m]);
+  const save = async () => {
+    setBusy(true);
+    try { await put('/ledger/mode-ledgers', f); toast.success('Saved. Books now show GPay / card money in these ledgers'); reload(); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card mb-3 p-3">
+      <div className="mb-2 flex items-center gap-2 text-sm font-semibold"><Landmark className="h-4 w-4" /> Payment modes → bank ledger <span className="font-normal text-ink-500">(this branch)</span></div>
+      {!data.branchSelected ? <p className="text-xs text-ink-500">Select a branch to set where its GPay / card money goes.</p> : (
+        <div className="flex flex-wrap items-end gap-3">
+          {[['upi', 'GPay / UPI goes to'], ['card', 'Card swipe goes to'], ['bank', 'Bank transfer goes to']].map(([m, l]) => (
+            <Select key={m} className="w-64" label={l} value={f[m]} onChange={(e) => setF({ ...f, [m]: e.target.value })} options={opts} disabled={!can('ledger.edit')} />
+          ))}
+          {can('ledger.edit') && <button type="button" className="btn-primary" disabled={busy || !changed} onClick={save}>Save</button>}
+          <p className="w-full text-xs text-ink-500">Have more than one bank account? Make each one with <b>New ledger</b> → group <b>Bank Accounts</b> (e.g. "SBI Current A/c"), then choose it here. This applies to old entries too, so the bank book matches the bank statement.</p>
+        </div>
+      )}
     </div>
   );
 }
@@ -249,24 +280,43 @@ export function LedgerStatement() {
 export function DayBook() {
   const [range, setRange] = useState({ from: isoDate(), to: isoDate() });
   const { data, loading, reload } = useLoad('/ledger/day-book', range);
+  const [type, setType] = useState('');
   const pc = usePrintCtx();
+  // entries of each kind (Sales, Bill receipt, Expense, Purchase…) with their value
+  const kinds = useMemo(() => {
+    const m = new Map();
+    (data?.vouchers || []).forEach((v) => { const k = m.get(v.type) || { type: v.type, count: 0, amount: 0 }; k.count += 1; k.amount += v.amount; m.set(v.type, k); });
+    return [...m.values()].sort((a, b) => b.amount - a.amount);
+  }, [data]);
+  const vouchers = useMemo(() => (data?.vouchers || []).filter((v) => !type || v.type === type), [data, type]);
+  const shownAmount = vouchers.reduce((a, v) => a + v.amount, 0);
   const print = () => data && printHtml(simpleDocHtml({
-    title: 'Day Book', company: pc.company, subtitle: pc.subtitle, meta: [['Period', `${fdate(range.from)} to ${fdate(range.to)}`], ['Vouchers', data.totals.count]],
+    title: `Day Book${type ? ` · ${type}` : ''}`, company: pc.company, subtitle: pc.subtitle, meta: [['Period', `${fdate(range.from)} to ${fdate(range.to)}`], ['Vouchers', vouchers.length]],
     columns: [{ key: 'd', label: 'Date' }, { key: 'type', label: 'Type' }, { key: 'no', label: 'No' }, { key: 'particulars', label: 'Particulars' }, { key: 'dr', label: 'Debit', right: true }, { key: 'cr', label: 'Credit', right: true }],
-    rows: data.vouchers.flatMap((v) => v.lines.map((l, i) => ({ d: i ? '' : fdate(v.date), type: i ? '' : v.type, no: i ? '' : v.no, particulars: `${l.debit ? 'Dr' : '   Cr'} ${l.name}`, dr: amt(l.debit), cr: amt(l.credit) }))),
-    totals: [['Total', inr(data.totals.amount)]],
+    rows: vouchers.flatMap((v) => v.lines.map((l, i) => ({ d: i ? '' : fdate(v.date), type: i ? '' : v.type, no: i ? '' : v.no, particulars: `${l.debit ? 'Dr' : '   Cr'} ${l.name}`, dr: amt(l.debit), cr: amt(l.credit) }))),
+    totals: [['Total', inr(shownAmount)]],
   }));
   return (
     <div>
       <PageHeader icon={CalendarDays} title="Day Book" subtitle="Every entry of the day with its Debit and Credit" actions={<button type="button" className="btn-secondary" onClick={print} disabled={!data}><Printer className="h-4 w-4" /> Print</button>} />
+      {kinds.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setType('')} className={clsx('rounded-lg border px-3 py-1.5 text-left text-xs', !type ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-ink-200 dark:border-ink-700')}><div className="font-semibold">All</div><div className="text-ink-500">{data.totals.count} · {inr(data.totals.amount)}</div></button>
+          {kinds.map((k) => (
+            <button key={k.type} type="button" onClick={() => setType(type === k.type ? '' : k.type)} className={clsx('rounded-lg border px-3 py-1.5 text-left text-xs', type === k.type ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-ink-200 dark:border-ink-700')}>
+              <div className="font-semibold">{k.type}</div><div className="text-ink-500">{k.count} · {inr(k.amount)}</div>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="card">
-        <div className="flex items-center gap-2 border-b border-ink-100 p-3 dark:border-ink-800"><DateRange {...range} onChange={setRange} /><div className="flex-1" /><span className="text-sm text-ink-500">{data?.totals.count || 0} entries · {inr(data?.totals.amount)}</span><RefreshBtn onClick={reload} loading={loading} /></div>
-        {loading && !data ? <Loading /> : !data?.vouchers.length ? <Empty title="No entries" /> : (
-          <div className="table-wrap max-h-[calc(100vh-250px)]">
+        <div className="flex items-center gap-2 border-b border-ink-100 p-3 dark:border-ink-800"><DateRange {...range} onChange={setRange} /><div className="flex-1" /><span className="text-sm text-ink-500">{vouchers.length} entries · {inr(shownAmount)}</span><RefreshBtn onClick={reload} loading={loading} /></div>
+        {loading && !data ? <Loading /> : !vouchers.length ? <Empty title="No entries" /> : (
+          <div className="table-wrap max-h-[calc(100vh-300px)]">
             <table className="tbl">
               <thead><tr><th>Date</th><th>Type</th><th>No</th><th>Particulars</th><th className="num">Debit</th><th className="num">Credit</th></tr></thead>
               <tbody>
-                {data.vouchers.map((v, vi) => v.lines.map((l, i) => (
+                {vouchers.map((v, vi) => v.lines.map((l, i) => (
                   <tr key={`${vi}-${i}`} className={clsx(i === 0 && 'border-t-2 border-ink-200 dark:border-ink-700')}>
                     <td className="whitespace-nowrap">{i === 0 && fdate(v.date)}</td><td className="text-xs">{i === 0 && v.type}</td><td className="font-mono text-xs">{i === 0 && v.no}</td>
                     <td className={clsx(!l.debit && 'pl-8')}>{l.debit ? 'Dr' : 'Cr'} {l.name}{i === v.lines.length - 1 && v.narration && <div className="text-[11px] italic text-ink-500">({v.narration})</div>}</td>
@@ -452,3 +502,157 @@ export function Outstanding() {
   );
 }
 
+/* ---------- cash book / bank book ---------- */
+const QUICK = [['Today', () => ({ from: isoDate(), to: isoDate() })], ['Yesterday', () => { const d = dayjs().subtract(1, 'day').format('YYYY-MM-DD'); return { from: d, to: d }; }],
+  ['This month', () => ({ from: dayjs().startOf('month').format('YYYY-MM-DD'), to: isoDate() })], ['This FY', fyRange]];
+
+export function CashBook() {
+  const [sp, setSp] = useSearchParams();
+  const key = sp.get('key') || 'sys:cash';
+  const [range, setRange] = useState({ from: isoDate(), to: isoDate() });
+  const { data: d, loading, reload } = useLoad('/ledger/cash-book', { key, ...range });
+  const pc = usePrintCtx();
+  const isBank = d ? d.group === 'bank_accounts' : key !== 'sys:cash';
+  const title = isBank ? 'Bank Book' : 'Cash Book';
+  const print = () => d && printHtml(simpleDocHtml({
+    title: `${title}: ${d.name}`, company: pc.company, subtitle: pc.subtitle,
+    meta: [['Period', `${fdate(range.from)} to ${fdate(range.to)}`], ['Opening', inr(d.opening)], ['Closing', inr(d.closing)]],
+    columns: [{ key: 'dt', label: 'Date' }, { key: 'type', label: 'Type' }, { key: 'no', label: 'No' }, { key: 'p', label: 'Particulars' }, { key: 'r', label: 'Receipt', right: true }, { key: 'y', label: 'Payment', right: true }, { key: 'b', label: 'Balance', right: true }],
+    rows: [{ dt: fdate(range.from), p: 'Opening balance', b: inr(d.opening) }, ...d.days.flatMap((day) => [
+      ...day.rows.map((r, i) => ({ dt: i ? '' : fdate(day.date), type: r.type, no: r.no, p: r.narration, r: amt(r.receipt), y: amt(r.payment) })),
+      { dt: '', p: `Day total · closing ${fdate(day.date)}`, r: inr(day.receipts), y: inr(day.payments), b: inr(day.closing) },
+    ])],
+    totals: [['Opening', inr(d.opening)], ['Receipts', inr(d.totals.receipts)], ['Payments', inr(d.totals.payments)], ['Closing balance', inr(d.closing)]],
+  }));
+  return (
+    <div>
+      <PageHeader icon={Wallet} title={title} subtitle={isBank ? 'Money in and out of the bank: GPay / card collections, supplier payments by bank, deposits, withdrawals' : 'Cash in and out of the shop, day by day, with opening and closing cash'}
+        actions={<button type="button" className="btn-secondary" onClick={print} disabled={!d}><Printer className="h-4 w-4" /> Print</button>} />
+      {d && (
+        <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {d.accounts.map((a) => (
+            <button key={a.key} type="button" onClick={() => setSp({ key: a.key })}
+              className={clsx('card p-3 text-left transition hover:ring-2 hover:ring-brand-300', a.key === key && 'ring-2 ring-brand-500')}>
+              <div className="text-xs text-ink-500">{a.group === 'cash_in_hand' ? 'Cash' : 'Bank'} · balance as on {fdate(range.to)}</div>
+              <div className="truncate text-sm font-semibold">{a.name}</div>
+              <div className={clsx('text-xl font-extrabold', a.balance < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-300')}>{inr(a.balance)}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="card">
+        <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 p-3 dark:border-ink-800">
+          <DateRange {...range} onChange={setRange} />
+          {QUICK.map(([l, fn]) => <button key={l} type="button" className="btn-ghost btn-sm" onClick={() => setRange(fn())}>{l}</button>)}
+          <div className="flex-1" /><RefreshBtn onClick={reload} loading={loading} />
+        </div>
+        {loading && !d ? <Loading /> : d && (
+          <>
+            <div className="grid grid-cols-2 gap-2 border-b border-ink-100 p-3 text-sm sm:grid-cols-4 dark:border-ink-800">
+              <div>Opening <div className="text-lg font-bold">{inr(d.opening)}</div></div>
+              <div>Receipts (+) <div className="text-lg font-bold text-emerald-700 dark:text-emerald-300">{inr(d.totals.receipts)}</div></div>
+              <div>Payments (−) <div className="text-lg font-bold text-rose-600">{inr(d.totals.payments)}</div></div>
+              <div>Closing {isBank ? 'bank' : 'cash'} <div className={clsx('text-lg font-extrabold', d.closing < 0 && 'text-rose-600')}>{inr(d.closing)}</div></div>
+            </div>
+            {d.summary.length > 0 && (
+              <div className="border-b border-ink-100 p-3 dark:border-ink-800">
+                <div className="mb-1 text-xs font-semibold uppercase text-ink-500">Summary</div>
+                <table className="tbl max-w-2xl">
+                  <thead><tr><th>Kind</th><th className="num">Entries</th><th className="num">Receipts</th><th className="num">Payments</th></tr></thead>
+                  <tbody>{d.summary.map((s) => <tr key={s.type}><td>{s.type}</td><td className="num">{s.count}</td><td className="num text-emerald-700 dark:text-emerald-300">{amt(s.receipt)}</td><td className="num text-rose-600">{amt(s.payment)}</td></tr>)}</tbody>
+                </table>
+              </div>
+            )}
+            {!d.days.length ? <Empty title="No entries in this period" hint={`Opening and closing ${inr(d.opening)}`} /> : (
+              <div className="table-wrap max-h-[calc(100vh-330px)]">
+                <table className="tbl">
+                  <thead><tr><th>Time</th><th>Type</th><th>No</th><th>Particulars</th><th className="num">Receipt</th><th className="num">Payment</th><th className="num">Balance</th></tr></thead>
+                  <tbody>
+                    {d.days.map((day) => {
+                      let bal = day.opening;
+                      return [
+                        <tr key={`${day.date}-h`} className="bg-ink-100 font-bold dark:bg-ink-800"><td colSpan={6}>{dayjs(day.date).format('ddd, DD MMM YYYY')} · Opening</td><td className="num">{inr(day.opening)}</td></tr>,
+                        ...day.rows.map((r, i) => {
+                          bal += r.receipt - r.payment;
+                          return (
+                            <tr key={`${day.date}-${i}`}>
+                              <td className="whitespace-nowrap text-xs">{dayjs(r.at).format('hh:mm A')}</td><td className="text-xs">{r.type}</td><td className="font-mono text-xs">{r.no}</td>
+                              <td className="max-w-[380px] text-xs">{r.narration}{r.against && <div className="text-[11px] text-ink-500">{r.receipt ? 'From' : 'To'}: {r.against}</div>}</td>
+                              <td className="num text-emerald-700 dark:text-emerald-300">{amt(r.receipt)}</td><td className="num text-rose-600">{amt(r.payment)}</td>
+                              <td className={clsx('num text-xs', bal < 0 && 'text-rose-600')}>{inr(bal)}</td>
+                            </tr>
+                          );
+                        }),
+                        <tr key={`${day.date}-f`} className="border-b-2 border-ink-300 bg-amber-50 font-bold dark:border-ink-600 dark:bg-amber-500/10"><td colSpan={4}>Day total · Closing {isBank ? 'bank' : 'cash'}</td><td className="num">{inr(day.receipts)}</td><td className="num">{inr(day.payments)}</td><td className={clsx('num', day.closing < 0 && 'text-rose-600')}>{inr(day.closing)}</td></tr>,
+                      ];
+                    })}
+                  </tbody>
+                  <tfoot><tr className="bg-ink-100 font-extrabold dark:bg-ink-800"><td colSpan={4}>Period total · Closing balance</td><td className="num">{inr(d.totals.receipts)}</td><td className="num">{inr(d.totals.payments)}</td><td className="num">{inr(d.closing)}</td></tr></tfoot>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {d && !isBank && d.closing < 0 && <p className="mt-2 text-sm text-rose-600">Cash is below zero: the opening cash or money the owner put in is not entered. Set Cash in Hand's opening in Chart of Accounts, or pass a Journal (Dr Cash, Cr Capital).</p>}
+    </div>
+  );
+}
+
+/* ---------- accounts check ---------- */
+const STATUS = {
+  ok: { icon: CheckCircle2, cls: 'text-emerald-600', label: 'OK' },
+  warn: { icon: AlertTriangle, cls: 'text-amber-600', label: 'Check' },
+  error: { icon: XCircle, cls: 'text-rose-600', label: 'Error' },
+  info: { icon: Info, cls: 'text-sky-600', label: 'Note' },
+  skip: { icon: Info, cls: 'text-ink-400', label: 'Skipped' },
+};
+
+export function AccountsCheck() {
+  const { data, loading, reload } = useLoad('/ledger/check', {});
+  const [open, setOpen] = useState({});
+  return (
+    <div>
+      <PageHeader icon={ShieldCheck} title="Accounts Check" subtitle="Checks that the books are correct: every entry balanced, trial balance tallied, customer / supplier balances match, cash never negative"
+        actions={<button type="button" className="btn-primary" onClick={reload} disabled={loading}><RefreshCw className={clsx('h-4 w-4', loading && 'animate-spin')} /> Run check</button>} />
+      {loading && !data ? <Loading /> : data && (
+        <>
+          <div className="mb-3 flex flex-wrap gap-2 text-sm">
+            {[['ok', 'OK'], ['warn', 'To check'], ['error', 'Errors'], ['info', 'Notes']].map(([k, l]) => (
+              <span key={k} className={clsx('rounded-lg px-3 py-1 font-semibold', { ok: 'bg-emerald-100 text-emerald-700', warn: 'bg-amber-100 text-amber-800', error: 'bg-rose-100 text-rose-700', info: 'bg-sky-100 text-sky-700' }[k])}>{l}: {data.summary[k]}</span>
+            ))}
+            <span className="self-center text-xs text-ink-500">Checked {dayjs(data.checkedAt).format('DD MMM YYYY, hh:mm A')}</span>
+          </div>
+          <div className="card divide-y divide-ink-100 dark:divide-ink-800">
+            {data.checks.map((c, i) => {
+              const S = STATUS[c.status];
+              const hasItems = c.items.length > 0;
+              return (
+                <div key={i} className="p-3">
+                  <button type="button" className="flex w-full items-start gap-3 text-left" onClick={() => hasItems && setOpen({ ...open, [i]: !open[i] })}>
+                    <S.icon className={clsx('mt-0.5 h-5 w-5 shrink-0', S.cls)} />
+                    <div className="flex-1"><div className="font-semibold">{c.title}</div><div className="text-sm text-ink-600 dark:text-ink-300">{c.detail}</div></div>
+                    {hasItems && (open[i] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />)}
+                  </button>
+                  {hasItems && open[i] && (
+                    <div className="table-wrap mt-2 max-h-80">
+                      <table className="tbl">
+                        <thead><tr><th>Item</th>{c.items.some((x) => x.books !== undefined) && <><th className="num">In books</th><th className="num">On screen</th></>}<th className="num">Difference / amount</th></tr></thead>
+                        <tbody>{c.items.map((x, j) => (
+                          <tr key={j}><td>{x.name}{x.note && <div className="text-[11px] text-ink-500">{x.note}</div>}</td>
+                            {x.books !== undefined && <><td className="num">{inr(x.books)}</td><td className="num">{inr(x.screen)}</td></>}
+                            <td className="num font-semibold text-rose-600">{inr(x.a)}</td></tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-ink-500">Run this at the end of the day or before giving the books to the auditor. Customer / supplier "On screen" is the balance shown on their own screens; "In books" is their ledger.</p>
+        </>
+      )}
+    </div>
+  );
+}

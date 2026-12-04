@@ -21,6 +21,10 @@ ledger.get('/payables', VIEW, c.ledger.payables);
 ledger.get('/vouchers', VIEW, c.ledger.vouchers);
 ledger.post('/vouchers', EDIT, c.ledger.createVoucher);
 ledger.post('/vouchers/:id/cancel', EDIT, c.ledger.cancelVoucher);
+ledger.get('/cash-book', VIEW, c.ledger.moneyBook);
+ledger.get('/mode-ledgers', VIEW, c.ledger.modeLedgers);
+ledger.put('/mode-ledgers', EDIT, c.ledger.setModeLedgers);
+ledger.get('/check', VIEW, c.ledger.check);
 
 const salary = express.Router();
 const SV = permit('salary.view', 'salary.manage');

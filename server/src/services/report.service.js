@@ -621,6 +621,18 @@ const REPORTS = {
     columns: [C('date', 'Date', 'date'), C('refNo', 'Ref No'), C('particulars', 'Particulars'), C('user', 'By'), money('receipt', 'Receipt'), money('payment', 'Payment'), money('balance', 'Balance')],
     run: async (ctx) => {
       const mode = ctx.q.mode || 'cash';
+      if (mode === 'cash') {
+        // straight from the books: opening cash + every cash entry (bills, refunds, expenses, salary, vouchers, drawer in/out)
+        const bid = ctx.branch.branchId && !ctx.branch.branchId.$in ? ctx.branch.branchId : ctx.req.branchId;
+        const book = await require('./ledger.service').moneyBook({ ...ctx.req, companyId: ctx.req.companyId, branchId: bid, user: ctx.req.user }, { key: 'sys:cash', from: ctx.from, to: ctx.to });
+        let bal = book.opening;
+        const entries = [{ date: ctx.from, refNo: '', particulars: 'Opening balance', user: '', receipt: 0, payment: 0, balance: bal }];
+        book.days.forEach((d) => d.rows.forEach((r) => {
+          bal = round2(bal + r.receipt - r.payment);
+          entries.push({ date: r.at, refNo: r.no, particulars: `${r.type} · ${r.narration}`, user: '', receipt: r.receipt, payment: r.payment, balance: bal });
+        }));
+        return paginateRows(entries, ctx, ['receipt', 'payment']);
+      }
       const pm = { companyId: ctx.companyId, ...ctx.branch, mode, date: { $gte: ctx.from, $lte: ctx.to } };
       const em = { companyId: ctx.companyId, ...ctx.branch, status: 'active', paymentMode: mode, date: { $gte: ctx.from, $lte: ctx.to } };
       const [pays, exps, sals, advs] = await Promise.all([
